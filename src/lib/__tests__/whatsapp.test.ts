@@ -4,6 +4,7 @@ import {
   extractJobCode,
   generateJobCode,
   isValidTempBlobUrl,
+  isValidTempBlobUrlForType,
 } from "../jobs";
 import {
   maskPhoneNumber,
@@ -51,6 +52,37 @@ describe("WhatsApp security and job helpers", () => {
     expect(
       isValidTempBlobUrl("https://abc123.public.blob.vercel-storage.com/jobs/secret.json")
     ).toBe(false);
+
+    expect(
+      isValidTempBlobUrlForType(
+        "https://abc123.public.blob.vercel-storage.com/temp-videos/photo-1.jpg",
+        "image"
+      )
+    ).toBe(true);
+    expect(
+      isValidTempBlobUrlForType(
+        "https://abc123.public.blob.vercel-storage.com/temp-videos/photo-1.webp",
+        "image"
+      )
+    ).toBe(true);
+    expect(
+      isValidTempBlobUrlForType(
+        "https://abc123.public.blob.vercel-storage.com/temp-videos/clip-1.mp4",
+        "image"
+      )
+    ).toBe(false);
+    expect(
+      isValidTempBlobUrlForType(
+        "https://abc123.public.blob.vercel-storage.com/temp-videos/photo-1.jpg",
+        "video"
+      )
+    ).toBe(false);
+    expect(
+      isValidTempBlobUrlForType(
+        "https://abc123.public.blob.vercel-storage.com/temp-videos/clip-1.mp4",
+        "video"
+      )
+    ).toBe(true);
   });
 
   it("masks phone numbers, validates international bot numbers, and parses text webhook events", () => {

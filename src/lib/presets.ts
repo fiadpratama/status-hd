@@ -1,12 +1,12 @@
 export type PresetId = "hd" | "fhd" | "fhd-plus";
-export type SplitDuration = 30 | 60;
+export type SplitDuration = 30 | 60 | "full";
 export type OrientationMode = "auto" | "portrait" | "landscape";
 export type DenoiseLevel = "off" | "light" | "medium";
 export type EncodingPasses = 1 | 2;
 export type MaxResolution = 720 | 1080;
 export type FrameRateMode = "30" | "50" | "original";
 export type EncoderSpeed = "fast" | "balanced" | "best";
-export type TargetSizeMb = 8 | 12 | 15;
+export type TargetSizeMb = 8 | 12 | 15 | 30;
 export type AudioBitrateKbps = 96 | 128 | 192;
 
 export interface VideoMetadata {
@@ -83,7 +83,12 @@ export const ENCODER_SPEEDS: readonly EncoderSpeed[] = [
   "best",
 ] as const;
 
-export const TARGET_SIZE_OPTIONS: readonly TargetSizeMb[] = [8, 12, 15] as const;
+export const TARGET_SIZE_OPTIONS: readonly TargetSizeMb[] = [
+  8,
+  12,
+  15,
+  30,
+] as const;
 
 export const AUDIO_BITRATE_OPTIONS: readonly AudioBitrateKbps[] = [
   96,
@@ -119,8 +124,8 @@ export const PRESET_SPECS: readonly PresetSpec[] = [
     recommended: true,
     defaults: {
       sharpness: 25,
-      saturation: 6,
-      contrast: 3,
+      saturation: 10,
+      contrast: 10,
       brightness: 0,
       denoise: "off",
       frameRate: "original",
@@ -138,8 +143,8 @@ export const PRESET_SPECS: readonly PresetSpec[] = [
     psyRd: "1.0,0.10",
     defaults: {
       sharpness: 38,
-      saturation: 8,
-      contrast: 4,
+      saturation: 13,
+      contrast: 13,
       brightness: 0,
       denoise: "off",
       frameRate: "original",
@@ -237,6 +242,9 @@ function resolveTargetBytes(targetSizeMb: TargetSizeMb, twoPass: boolean): numbe
   }
   if (targetSizeMb === 12) {
     return Math.floor((twoPass ? 11.9 : 11.7) * 1024 * 1024);
+  }
+  if (targetSizeMb === 30) {
+    return Math.floor((twoPass ? 29.4 : 28.8) * 1024 * 1024);
   }
   return twoPass ? SAFE_TWO_PASS_BYTES : SAFE_TARGET_BYTES;
 }
@@ -361,7 +369,7 @@ export function buildVideoFilterChain(
     filters.push("hqdn3d=5.0:3.8:8.0:6.0");
   }
 
-  const sharpness = clamp(settings.sharpness, 0, 100);
+  const sharpness = clamp(settings.sharpness, -100, 100);
   if (sharpness > 0) {
     const casStrength = Number(((sharpness / 100) * 0.85).toFixed(2));
     filters.push(`cas=strength=${casStrength}`);
@@ -371,26 +379,69 @@ export function buildVideoFilterChain(
         filters.push(`unsharp=3:3:${microAmount}:3:3:0.0`);
       }
     }
+  } else if (sharpness < 0) {
+    const blurSigma = Number(
+      Math.max(0.2, (Math.abs(sharpness) / 100) * 1.4).toFixed(2)
+    );
+    filters.push(`gblur=sigma=${blurSigma}:planes=1`);
   }
 
-  const saturation = clamp(settings.saturation, -20, 40);
-  const contrast = clamp(settings.contrast, -10, 20);
-  const brightness = clamp(settings.brightness, -15, 15);
+  const saturation = clamp(settings.saturation, -100, 100);
+  const contrast = clamp(settings.contrast, -100, 100);
+  const brightness = clamp(settings.brightness, -100, 100);
   if (saturation !== 0 || contrast !== 0 || brightness !== 0) {
     const eqParts: string[] = [];
     if (brightness !== 0) {
-      eqParts.push(`brightness=${Number((brightness / 100).toFixed(2))}`);
+      const brightVal = Number(((brightness / 100) * 0.2).toFixed(3));
+      eqParts.push(`brightness=${brightVal}`);
     }
     if (contrast !== 0) {
-      eqParts.push(`contrast=${Number((1 + contrast / 100).toFixed(2))}`);
+      const contrastVal = Number((1 + (contrast / 100) * 0.3).toFixed(3));
+      eqParts.push(`contrast=${contrastVal}`);
     }
     if (saturation !== 0) {
-      eqParts.push(`saturation=${Number((1 + saturation / 100).toFixed(2))}`);
+      const satVal = Number(
+        (saturation < 0
+          ? 1 + saturation / 100
+          : 1 + (saturation / 100) * 0.6
+        ).toFixed(3)
+      );
+      eqParts.push(`saturation=${satVal}`);
     }
     filters.push(`eq=${eqParts.join(":")}`);
   }
 
   return filters.join(",");
+}
+
+export function buildVideoPreviewCssFilter(
+  settings: Pick<
+    AdvancedSettings,
+    "sharpness" | "saturation" | "contrast" | "brightness"
+  >
+): string {
+  const parts: string[] = [];
+  const brightness = clamp(settings.brightness, -100, 100);
+  const contrast = clamp(settings.contrast, -100, 100);
+  const saturation = clamp(settings.saturation, -100, 100);
+  const sharpness = clamp(settings.sharpness, -100, 100);
+
+  if (brightness !== 0) {
+    parts.push(`brightness(${(1 + (brightness / 100) * 0.2).toFixed(3)})`);
+  }
+  if (contrast !== 0) {
+    parts.push(`contrast(${(1 + (contrast / 100) * 0.3).toFixed(3)})`);
+  }
+  if (saturation !== 0) {
+    const sat =
+      saturation < 0 ? 1 + saturation / 100 : 1 + (saturation / 100) * 0.6;
+    parts.push(`saturate(${sat.toFixed(3)})`);
+  }
+  if (sharpness < 0) {
+    parts.push(`blur(${((Math.abs(sharpness) / 100) * 1.4).toFixed(2)}px)`);
+  }
+
+  return parts.length > 0 ? parts.join(" ") : "none";
 }
 
 export function calculateTargetBitrateKbps(
@@ -433,22 +484,36 @@ export function planSegments(
   options?: {
     targetSizeMb?: TargetSizeMb;
     audioBitrateKbps?: AudioBitrateKbps;
+    trimStartSec?: number;
+    trimEndSec?: number;
   }
 ): SegmentPlan[] {
   const safeTotal = Math.max(1, totalDurationSec);
   const targetSizeMb = options?.targetSizeMb ?? 15;
   const audioKbps = options?.audioBitrateKbps ?? AUDIO_BITRATE_KBPS;
+  const startSec = clamp(
+    options?.trimStartSec ?? 0,
+    0,
+    Math.max(0, safeTotal - 0.5)
+  );
+  const endSec = clamp(
+    options?.trimEndSec ?? safeTotal,
+    Math.min(safeTotal, startSec + 0.5),
+    safeTotal
+  );
+  const effectiveDuration = Math.max(0.5, endSec - startSec);
+  const chunkLimit = splitDuration === "full" ? effectiveDuration : splitDuration;
   const plans: SegmentPlan[] = [];
-  let cursor = 0;
+  let cursor = startSec;
   let index = 0;
 
-  while (cursor < safeTotal) {
-    const remaining = safeTotal - cursor;
+  while (cursor < endSec - 0.001) {
+    const remaining = endSec - cursor;
     if (index > 0 && remaining < 0.4) {
       break;
     }
 
-    const durationSec = Math.min(splitDuration, remaining);
+    const durationSec = Math.min(chunkLimit, remaining);
     const videoBitrateKbps = calculateTargetBitrateKbps(
       durationSec,
       targetSizeMb,
@@ -481,6 +546,9 @@ export function planSegments(
 
     cursor += durationSec;
     index += 1;
+    if (splitDuration === "full") {
+      break;
+    }
   }
 
   return plans;

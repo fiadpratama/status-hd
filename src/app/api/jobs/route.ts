@@ -1,9 +1,11 @@
 import {
-  isValidTempBlobUrl,
+  isValidTempBlobUrlForType,
   MAX_CLIPS_PER_JOB,
   saveDeliveryJob,
   type JobClip,
+  type JobMediaType,
 } from "@/lib/jobs";
+import { PHOTO_MAX_WHATSAPP_BYTES } from "@/lib/photo";
 import { MAX_WHATSAPP_BYTES } from "@/lib/presets";
 import {
   checkRateLimit,
@@ -29,7 +31,10 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (!isSameOriginRequest(request)) {
-    return Response.json({ error: "Cross-origin request denied." }, { status: 403 });
+    return Response.json(
+      { error: "Cross-origin request denied." },
+      { status: 403 }
+    );
   }
 
   const rate = checkRateLimit({
@@ -68,14 +73,14 @@ export async function POST(request: Request): Promise<Response> {
 
     if (!Array.isArray(payload.clips) || payload.clips.length === 0) {
       return Response.json(
-        { error: "At least one encoded clip is required." },
+        { error: "At least one encoded item is required." },
         { status: 400 }
       );
     }
 
     if (payload.clips.length > MAX_CLIPS_PER_JOB) {
       return Response.json(
-        { error: `Maximum ${MAX_CLIPS_PER_JOB} clips per delivery.` },
+        { error: `Maximum ${MAX_CLIPS_PER_JOB} items per delivery.` },
         { status: 400 }
       );
     }
@@ -84,23 +89,42 @@ export async function POST(request: Request): Promise<Response> {
 
     for (const raw of payload.clips) {
       if (!raw || typeof raw !== "object") {
-        return Response.json({ error: "Invalid clip entry." }, { status: 400 });
+        return Response.json({ error: "Invalid media entry." }, { status: 400 });
       }
       const item = raw as Partial<JobClip>;
+
+      let mediaType: JobMediaType = "video";
+      if (item.mediaType !== undefined) {
+        if (item.mediaType !== "video" && item.mediaType !== "image") {
+          return Response.json(
+            { error: "Unsupported media type." },
+            { status: 400 }
+          );
+        }
+        mediaType = item.mediaType;
+      }
+
+      const maxBytes =
+        mediaType === "image" ? PHOTO_MAX_WHATSAPP_BYTES : MAX_WHATSAPP_BYTES;
+      const durationSec =
+        typeof item.durationSec === "number" ? item.durationSec : NaN;
+      const validDuration =
+        Number.isFinite(durationSec) &&
+        (mediaType === "image"
+          ? durationSec >= 0 && durationSec <= MAX_CLIP_DURATION_SEC
+          : durationSec > 0 && durationSec <= MAX_CLIP_DURATION_SEC);
+
       if (
         typeof item.url !== "string" ||
-        !isValidTempBlobUrl(item.url) ||
+        !isValidTempBlobUrlForType(item.url, mediaType) ||
         typeof item.sizeBytes !== "number" ||
         !Number.isFinite(item.sizeBytes) ||
         item.sizeBytes <= 0 ||
-        item.sizeBytes > MAX_WHATSAPP_BYTES ||
-        typeof item.durationSec !== "number" ||
-        !Number.isFinite(item.durationSec) ||
-        item.durationSec <= 0 ||
-        item.durationSec > MAX_CLIP_DURATION_SEC
+        item.sizeBytes > maxBytes ||
+        !validDuration
       ) {
         return Response.json(
-          { error: "Clip failed validation checks." },
+          { error: "Media entry failed validation checks." },
           { status: 400 }
         );
       }
@@ -108,7 +132,8 @@ export async function POST(request: Request): Promise<Response> {
       validatedClips.push({
         url: item.url,
         sizeBytes: item.sizeBytes,
-        durationSec: item.durationSec,
+        durationSec: mediaType === "image" ? 0 : durationSec,
+        mediaType,
       });
     }
 

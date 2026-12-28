@@ -1,4 +1,5 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { PHOTO_MAX_WHATSAPP_BYTES } from "@/lib/photo";
 import { MAX_WHATSAPP_BYTES } from "@/lib/presets";
 import {
   checkRateLimit,
@@ -7,7 +8,9 @@ import {
 } from "@/lib/rateLimit";
 import { isWhatsAppBotConfigured } from "@/lib/whatsapp";
 
-const SAFE_UPLOAD_PATH_RE = /^temp-videos\/[a-zA-Z0-9_-]{1,64}\.mp4$/;
+const SAFE_VIDEO_UPLOAD_PATH_RE = /^temp-videos\/[a-zA-Z0-9_-]{1,64}\.mp4$/;
+const SAFE_IMAGE_UPLOAD_PATH_RE =
+  /^temp-videos\/[a-zA-Z0-9_-]{1,64}\.(jpg|jpeg|webp)$/;
 const UPLOAD_RATE_LIMIT = 24;
 const UPLOAD_RATE_WINDOW_MS = 10 * 60 * 1000;
 const MAX_UPLOAD_BODY_BYTES = 64 * 1024;
@@ -21,7 +24,10 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (!isSameOriginRequest(request)) {
-    return Response.json({ error: "Cross-origin upload denied." }, { status: 403 });
+    return Response.json(
+      { error: "Cross-origin upload denied." },
+      { status: 403 }
+    );
   }
 
   const rate = checkRateLimit({
@@ -50,14 +56,21 @@ export async function POST(request: Request): Promise<Response> {
       body,
       request,
       onBeforeGenerateToken: async (pathname) => {
-        if (!SAFE_UPLOAD_PATH_RE.test(pathname)) {
-          throw new Error("Invalid upload path");
+        if (SAFE_VIDEO_UPLOAD_PATH_RE.test(pathname)) {
+          return {
+            allowedContentTypes: ["video/mp4"],
+            maximumSizeInBytes: MAX_WHATSAPP_BYTES,
+            addRandomSuffix: true,
+          };
         }
-        return {
-          allowedContentTypes: ["video/mp4"],
-          maximumSizeInBytes: MAX_WHATSAPP_BYTES,
-          addRandomSuffix: true,
-        };
+        if (SAFE_IMAGE_UPLOAD_PATH_RE.test(pathname)) {
+          return {
+            allowedContentTypes: ["image/jpeg", "image/webp"],
+            maximumSizeInBytes: PHOTO_MAX_WHATSAPP_BYTES,
+            addRandomSuffix: true,
+          };
+        }
+        throw new Error("Invalid upload path");
       },
       onUploadCompleted: async () => {},
     });
@@ -66,7 +79,10 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error) {
     console.error("Upload token generation failed", error);
     return Response.json(
-      { error: "Upload rejected. Only MP4 clips up to 16 MB are allowed." },
+      {
+        error:
+          "Upload rejected. Only MP4 clips up to 16 MB or JPG/WebP photos up to 5 MB are allowed.",
+      },
       { status: 400 }
     );
   }

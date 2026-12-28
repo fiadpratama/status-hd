@@ -1,3 +1,5 @@
+import { BRAND } from "./brand";
+import type { PhotoFormat } from "./photo";
 import type {
   DenoiseLevel,
   EncoderSpeed,
@@ -17,34 +19,53 @@ export function saveLocalePreference(locale: Locale): void {
 
 export interface Dictionary {
   appName: string;
-  tagline: string;
   heroTitle: string;
+  tagline: string;
   privacyLine: string;
   dropTitle: string;
   dropSubtitle: string;
   dropAction: string;
-  changeVideo: string;
-  resolution: string;
-  duration: string;
-  fileSize: string;
-  estimatedClips: string;
+  pasteHint: string;
+  changeFile: string;
+  closeFile: string;
+  mediaPhotoLabel: string;
+  mediaVideoLabel: string;
+  stageOriginal: string;
+  stageResult: string;
+  beforeLabel: string;
+  afterLabel: string;
   clipsUnit: string;
   presetHeading: string;
   presets: Record<PresetId, { label: string; description: string }>;
+  photoPresets: Record<PresetId, { label: string; description: string }>;
   splitHeading: string;
   split30: string;
   split60: string;
+  splitFull: string;
+  trimHeading: string;
+  trimStartLabel: string;
+  trimEndLabel: string;
+  trimReset: string;
   orientationHeading: string;
   orientations: Record<OrientationMode, string>;
+  photoFormatHeading: string;
+  photoFormatLabels: Record<PhotoFormat, string>;
+  photoQualityLabel: string;
+  photoMaxEdgeLabel: string;
+  photoTargetSizeLabel: string;
   advancedHeading: string;
   advancedCustomBadge: string;
   advancedReset: string;
   advancedGroupImage: string;
   advancedGroupEncoder: string;
+  advancedGroupOutput: string;
   advancedSharpness: string;
+  advancedClarity: string;
   advancedSaturation: string;
   advancedContrast: string;
   advancedBrightness: string;
+  advancedWarmth: string;
+  sliderResetHint: string;
   advancedFrameRate: string;
   frameRateLabels: Record<FrameRateMode, string>;
   advancedDenoise: string;
@@ -60,6 +81,9 @@ export interface Dictionary {
   warning60sBitrate: string;
   warningLargeVideo: string;
   processButton: string;
+  reoptimizeButton: string;
+  exportPhotoButton: string;
+  updatingPreview: string;
   cancelButton: string;
   loadingEngine: (percent: number) => string;
   analyzingProgress: (current: number, total: number, percent: number) => string;
@@ -72,11 +96,9 @@ export interface Dictionary {
   ) => string;
   engineMultiThread: string;
   engineSingleThread: string;
-  outputHeading: string;
-  outputEmptyTitle: string;
-  outputEmptySubtitle: string;
   partLabel: (index: number, total: number) => string;
   downloadButton: string;
+  downloadPhotoButton: string;
   shareButton: string;
   whatsappHeading: string;
   whatsappDescription: string;
@@ -88,11 +110,16 @@ export interface Dictionary {
   copyCodeButton: string;
   copiedLabel: string;
   expiresNote: string;
-  whatsappUnavailableNote: string;
-  errorInvalidVideo: string;
-  errorFileTooLarge: string;
+  whatsappLimitExceeded: string;
+  whatsappTipTitle: string;
+  whatsappVideoTip: string;
+  whatsappPhotoTip: string;
+  errorInvalidMedia: string;
+  errorVideoTooLarge: string;
+  errorPhotoTooLarge: string;
   errorUnsupportedCodec: string;
   errorEncodeFailed: string;
+  errorPhotoFailed: string;
   errorCancelled: string;
   errorUploadFailed: string;
   footerPrivacy: string;
@@ -107,57 +134,95 @@ export interface Dictionary {
 
 export const DICTIONARIES: Record<Locale, Dictionary> = {
   en: {
-    appName: "Status HD",
-    heroTitle: "Optimize videos for WhatsApp Status",
+    appName: BRAND.name,
+    heroTitle: "Crisp photos and videos for Status",
     tagline:
-      "Encode and split clips directly in your browser to keep video quality intact.",
+      "Optimize, sharpen, and prepare media directly in your browser so uploads stay sharp on WhatsApp Status, Stories, and Reels.",
     privacyLine:
-      "Runs locally in your browser. Files are uploaded temporarily only when sending to WhatsApp, and deleted within 1 hour.",
-    dropTitle: "Drop a video here",
-    dropSubtitle: "MP4, MOV, or WebM · Processed locally",
+      "Runs locally in your browser. Files stay on your device unless you choose WhatsApp chat delivery.",
+    dropTitle: "Drop a photo or video here",
+    dropSubtitle: "MP4, MOV, WebM, JPG, PNG, or WebP · 100% local",
     dropAction: "Select file",
-    changeVideo: "Replace",
-    resolution: "Resolution",
-    duration: "Duration",
-    fileSize: "Size",
-    estimatedClips: "Output",
+    pasteHint: "or paste an image with Ctrl+V",
+    changeFile: "Replace",
+    closeFile: "Close file",
+    mediaPhotoLabel: "Photo",
+    mediaVideoLabel: "Video",
+    stageOriginal: "Original",
+    stageResult: "Result",
+    beforeLabel: "Before",
+    afterLabel: "After",
     clipsUnit: "clip(s)",
     presetHeading: "Quality",
     presets: {
       hd: {
         label: "HD",
         description:
-          "720p smooth output with original frame rate and no filters. Fastest encoding.",
+          "720p smooth output with original frame rate and neutral color. Fastest encoding.",
       },
       fhd: {
         label: "FHD",
         description:
-          "1080p smooth output with adaptive sharpening, noise stabilization, and natural color clarity.",
+          "1080p balanced output with adaptive sharpening and natural contrast for daily status.",
       },
       "fhd-plus": {
         label: "FHD+",
         description:
-          "1080p 2 pass encoding with maximum edge clarity and bitrate burst for fast motion.",
+          "1080p 2 pass encoding with higher edge clarity and dynamic bitrate for fast motion.",
+      },
+    },
+    photoPresets: {
+      hd: {
+        label: "HD",
+        description:
+          "1280px light sRGB export with zero filters. Fast and compact.",
+      },
+      fhd: {
+        label: "FHD",
+        description:
+          "1920px sRGB export with edge-safe sharpening and balanced clarity for WhatsApp Status.",
+      },
+      "fhd-plus": {
+        label: "FHD+",
+        description:
+          "2048px maximum HD photo ceiling with stronger detail preservation and high fidelity.",
       },
     },
     splitHeading: "Clip length",
-    split30: "30 seconds",
-    split60: "60 seconds",
+    split30: "30s",
+    split60: "60s",
+    splitFull: "Full",
+    trimHeading: "Trim",
+    trimStartLabel: "Start",
+    trimEndLabel: "End",
+    trimReset: "Reset trim",
     orientationHeading: "Orientation",
     orientations: {
       auto: "Original",
-      portrait: "Portrait 9:16",
-      landscape: "Landscape 16:9",
+      portrait: "9:16",
+      landscape: "16:9",
     },
+    photoFormatHeading: "Format",
+    photoFormatLabels: {
+      jpeg: "JPEG",
+      webp: "WebP",
+    },
+    photoQualityLabel: "Quality",
+    photoMaxEdgeLabel: "Max edge",
+    photoTargetSizeLabel: "Target size",
     advancedHeading: "Advanced",
     advancedCustomBadge: "Custom",
     advancedReset: "Reset to preset",
     advancedGroupImage: "Image",
     advancedGroupEncoder: "Encoder",
+    advancedGroupOutput: "Output",
     advancedSharpness: "Sharpness",
+    advancedClarity: "Clarity",
     advancedSaturation: "Saturation",
     advancedContrast: "Contrast",
     advancedBrightness: "Brightness",
+    advancedWarmth: "Warmth",
+    sliderResetHint: "Click value or double-click slider to reset to 0",
     advancedFrameRate: "Frame rate",
     frameRateLabels: {
       "30": "30 fps",
@@ -183,10 +248,13 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     advancedAudioBitrate: "Audio bitrate",
     advancedMaxRes: "Max resolution",
     warning60sBitrate:
-      "60s clips share the 16 MB limit (~1.9 Mbps). For fast-motion video, 30s clips or HD 720p stay sharper.",
+      "60s clips under 16 MB share ~1.9 Mbps. For fast motion, 30s clips or 30 MB target (for Stories/Reels) stay sharper.",
     warningLargeVideo:
       "Large or long videos may take a few minutes to encode in the browser.",
     processButton: "Optimize video",
+    reoptimizeButton: "Re-optimize video",
+    exportPhotoButton: "Download photo",
+    updatingPreview: "Updating preview...",
     cancelButton: "Cancel",
     loadingEngine: (percent) =>
       percent > 0 && percent < 100
@@ -204,45 +272,51 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     },
     engineMultiThread: "Multi-thread",
     engineSingleThread: "Single-thread",
-    outputHeading: "Output",
-    outputEmptyTitle: "No output yet",
-    outputEmptySubtitle:
-      "Select a video and click Optimize video. Clips under 16 MB will appear here.",
     partLabel: (index, total) =>
-      total > 1 ? `Clip ${index} of ${total}` : "Clip 1",
+      total > 1 ? `Clip ${index}/${total}` : "Clip 1",
     downloadButton: "Download MP4",
+    downloadPhotoButton: "Download",
     shareButton: "Share",
     whatsappHeading: "Send to WhatsApp",
     whatsappDescription:
-      "Receive clips in your WhatsApp chat, then forward them to My Status to avoid mobile re-compression.",
+      "Receive the file in your WhatsApp chat, then forward it to My Status without mobile re-compression.",
     sendToWhatsappButton: "Send to WhatsApp",
     uploadingClips: (current, total) =>
-      `Uploading clip ${current} of ${total}...`,
+      `Uploading ${current} of ${total}...`,
     whatsappReadyTitle: "Delivery code ready",
     whatsappReadySteps: [
       "Open WhatsApp below and send the pre-filled code.",
-      "Wait a few seconds for the bot to send your clips.",
-      "Forward the video to My Status without trimming or editing.",
+      "Wait a few seconds for the bot to send your file.",
+      "Forward it to My Status without trimming or editing.",
     ],
     openWhatsappButton: "Open WhatsApp",
     copyCodeButton: "Copy code",
     copiedLabel: "Copied",
     expiresNote: "Temporary files are deleted automatically within 1 hour.",
-    whatsappUnavailableNote:
-      "To avoid WhatsApp mobile compression manually: send the downloaded MP4 with the HD toggle to Message Yourself, then tap Forward -> My Status.",
-    errorInvalidVideo:
-      "Unable to read this video file. Use a standard MP4, MOV, or WebM file.",
-    errorFileTooLarge:
-      "File is too large for browser encoding. Maximum supported size is 500 MB.",
+    whatsappLimitExceeded:
+      "This clip exceeds WhatsApp's 16 MB bot limit. Download it directly for Stories/Reels, or lower target size to 15 MB for WhatsApp.",
+    whatsappTipTitle: "Upload sharp to WhatsApp Status",
+    whatsappVideoTip:
+      "Send the downloaded MP4 with the HD toggle to Message Yourself, then tap Forward → My Status.",
+    whatsappPhotoTip:
+      "Select the downloaded photo with the HD toggle enabled when posting to WhatsApp Status or Message Yourself → Forward.",
+    errorInvalidMedia:
+      "Unable to read this file. Choose a standard MP4, MOV, WebM, JPG, PNG, or WebP file.",
+    errorVideoTooLarge:
+      "Video is too large for browser encoding. Maximum size is 500 MB.",
+    errorPhotoTooLarge:
+      "Photo is too large for browser processing. Maximum size is 50 MB.",
     errorUnsupportedCodec:
-      "This video codec is not supported by the browser encoder (for example, AV1). Convert it to standard H.264 or HEVC MP4 first.",
+      "This video codec is not supported by the browser encoder (for example, AV1). Convert it to H.264 or HEVC MP4 first.",
     errorEncodeFailed:
-      "Encoding failed. Try a shorter clip or a different preset.",
+      "Encoding failed. Try trimming shorter or choosing another preset.",
+    errorPhotoFailed:
+      "Could not optimize this photo. Try another JPG, PNG, or WebP image.",
     errorCancelled: "Encoding cancelled.",
     errorUploadFailed:
-      "Could not upload for WhatsApp delivery. You can still download the clips directly.",
-    footerPrivacy: "Client-side encoding",
-    footerSummary: "Open-source video optimizer for WhatsApp Status.",
+      "Could not upload for WhatsApp delivery. You can still download directly.",
+    footerPrivacy: "100% browser-side",
+    footerSummary: "Open-source photo & video optimizer for crisp Status uploads.",
     footerColProject: "Project",
     footerColConnect: "Connect",
     footerRepo: "Repository",
@@ -251,57 +325,95 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     footerLicense: "MIT License",
   },
   id: {
-    appName: "Status HD",
-    heroTitle: "Optimasi video untuk WhatsApp Status",
+    appName: BRAND.name,
+    heroTitle: "Foto & video jernih untuk Status",
     tagline:
-      "Encode dan potong video langsung di browser agar kualitas tetap terjaga.",
+      "Optimalkan, pertajam, dan siapkan media langsung di browser agar tetap tajam di WhatsApp Status, Story, maupun Reels.",
     privacyLine:
-      "Berjalan lokal di browser. File hanya diunggah sementara jika dikirim ke WhatsApp, lalu dihapus maksimal 1 jam.",
-    dropTitle: "Letakkan video di sini",
-    dropSubtitle: "MP4, MOV, atau WebM · Diproses lokal",
+      "Berjalan lokal di browser. File tetap di perangkatmu kecuali saat memakai pengiriman chat WhatsApp.",
+    dropTitle: "Letakkan foto atau video di sini",
+    dropSubtitle: "MP4, MOV, WebM, JPG, PNG, atau WebP · 100% lokal",
     dropAction: "Pilih file",
-    changeVideo: "Ganti",
-    resolution: "Resolusi",
-    duration: "Durasi",
-    fileSize: "Ukuran",
-    estimatedClips: "Hasil",
+    pasteHint: "atau tempel gambar dengan Ctrl+V",
+    changeFile: "Ganti",
+    closeFile: "Tutup file",
+    mediaPhotoLabel: "Foto",
+    mediaVideoLabel: "Video",
+    stageOriginal: "Asli",
+    stageResult: "Hasil",
+    beforeLabel: "Sebelum",
+    afterLabel: "Sesudah",
     clipsUnit: "klip",
     presetHeading: "Kualitas",
     presets: {
       hd: {
         label: "HD",
         description:
-          "720p halus sesuai frame rate asli tanpa filter warna atau ketajaman. Encoding tercepat.",
+          "720p halus sesuai frame rate asli dengan warna netral. Encoding tercepat.",
       },
       fhd: {
         label: "FHD",
         description:
-          "1080p halus dengan ketajaman adaptif, stabilisasi noise, dan kejernihan warna natural.",
+          "1080p seimbang dengan ketajaman adaptif dan kontras natural untuk status harian.",
       },
       "fhd-plus": {
         label: "FHD+",
         description:
-          "1080p 2 pass dengan detail maksimal dan alokasi bitrate tinggi untuk adegan gerak cepat.",
+          "1080p 2 pass dengan ketajaman maksimal dan alokasi bitrate tinggi untuk gerak cepat.",
+      },
+    },
+    photoPresets: {
+      hd: {
+        label: "HD",
+        description:
+          "1280px sRGB ringan tanpa filter. Cepat dan hemat ukuran.",
+      },
+      fhd: {
+        label: "FHD",
+        description:
+          "1920px sRGB dengan ketajaman halus tanpa halo dan clarity seimbang untuk WhatsApp Status.",
+      },
+      "fhd-plus": {
+        label: "FHD+",
+        description:
+          "2048px batas maksimal foto HD WhatsApp dengan detail tajam dan kualitas tinggi.",
       },
     },
     splitHeading: "Durasi klip",
-    split30: "30 detik",
-    split60: "60 detik",
+    split30: "30d",
+    split60: "60d",
+    splitFull: "Penuh",
+    trimHeading: "Potong durasi",
+    trimStartLabel: "Mulai",
+    trimEndLabel: "Akhir",
+    trimReset: "Reset potong",
     orientationHeading: "Orientasi",
     orientations: {
       auto: "Asli",
-      portrait: "Potret 9:16",
-      landscape: "Lanskap 16:9",
+      portrait: "9:16",
+      landscape: "16:9",
     },
+    photoFormatHeading: "Format",
+    photoFormatLabels: {
+      jpeg: "JPEG",
+      webp: "WebP",
+    },
+    photoQualityLabel: "Kualitas",
+    photoMaxEdgeLabel: "Resolusi maks",
+    photoTargetSizeLabel: "Batas ukuran",
     advancedHeading: "Pengaturan lanjutan",
     advancedCustomBadge: "Kustom",
     advancedReset: "Reset ke preset",
     advancedGroupImage: "Gambar",
     advancedGroupEncoder: "Encoder",
+    advancedGroupOutput: "Output",
     advancedSharpness: "Ketajaman",
+    advancedClarity: "Clarity",
     advancedSaturation: "Saturasi",
     advancedContrast: "Kontras",
     advancedBrightness: "Kecerahan",
+    advancedWarmth: "Kehangatan",
+    sliderResetHint: "Klik angka atau klik ganda slider untuk reset ke 0",
     advancedFrameRate: "Frame rate",
     frameRateLabels: {
       "30": "30 fps",
@@ -327,10 +439,13 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     advancedAudioBitrate: "Bitrate audio",
     advancedMaxRes: "Resolusi maks",
     warning60sBitrate:
-      "Klip 60 detik berbagi batas 16 MB (~1,9 Mbps). Untuk video banyak gerakan, pilih klip 30 detik atau HD 720p agar lebih tajam.",
+      "Klip 60 detik di bawah 16 MB berbagi ~1,9 Mbps. Untuk adegan gerak cepat, pilih 30 detik atau batas 30 MB (untuk Story/Reels).",
     warningLargeVideo:
       "Video berukuran besar atau panjang membutuhkan waktu encoding lebih lama di browser.",
     processButton: "Optimasi video",
+    reoptimizeButton: "Optimasi ulang",
+    exportPhotoButton: "Download foto",
+    updatingPreview: "Memperbarui preview...",
     cancelButton: "Batal",
     loadingEngine: (percent) =>
       percent > 0 && percent < 100
@@ -348,45 +463,51 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     },
     engineMultiThread: "Multi-thread",
     engineSingleThread: "Single-thread",
-    outputHeading: "Hasil",
-    outputEmptyTitle: "Belum ada hasil",
-    outputEmptySubtitle:
-      "Pilih video lalu tekan Optimasi video. Klip di bawah 16 MB akan tampil di sini.",
     partLabel: (index, total) =>
-      total > 1 ? `Klip ${index} dari ${total}` : "Klip 1",
+      total > 1 ? `Klip ${index}/${total}` : "Klip 1",
     downloadButton: "Download MP4",
+    downloadPhotoButton: "Download",
     shareButton: "Bagikan",
     whatsappHeading: "Kirim ke WhatsApp",
     whatsappDescription:
-      "Terima klip di chat WhatsApp, lalu teruskan ke Status Saya agar tidak dikompres ulang oleh aplikasi HP.",
+      "Terima file di chat WhatsApp, lalu teruskan ke Status Saya agar tidak dikompres ulang oleh aplikasi HP.",
     sendToWhatsappButton: "Kirim ke WhatsApp",
     uploadingClips: (current, total) =>
-      `Mengunggah klip ${current} dari ${total}...`,
+      `Mengunggah ${current} dari ${total}...`,
     whatsappReadyTitle: "Kode pengiriman siap",
     whatsappReadySteps: [
       "Buka WhatsApp di bawah lalu kirim kode yang sudah terisi.",
-      "Tunggu beberapa detik hingga bot mengirim klip kamu.",
-      "Teruskan video ke Status Saya tanpa memotong atau mengedit ulang.",
+      "Tunggu beberapa detik hingga bot mengirim file kamu.",
+      "Teruskan ke Status Saya tanpa memotong atau mengedit ulang.",
     ],
     openWhatsappButton: "Buka WhatsApp",
     copyCodeButton: "Salin kode",
     copiedLabel: "Tersalin",
     expiresNote: "File sementara dihapus otomatis maksimal dalam 1 jam.",
-    whatsappUnavailableNote:
-      "Agar tidak dikompres ulang saat upload manual: kirim MP4 hasil download dengan tombol HD ke chat diri sendiri (Message Yourself), lalu tekan Teruskan -> Status Saya.",
-    errorInvalidVideo:
-      "File video tidak dapat dibaca. Gunakan file MP4, MOV, atau WebM standar.",
-    errorFileTooLarge:
-      "Ukuran file terlalu besar untuk browser. Batas maksimum adalah 500 MB.",
+    whatsappLimitExceeded:
+      "Klip ini melebihi batas bot WhatsApp 16 MB. Download langsung untuk Story/Reels, atau turunkan batas ukuran ke 15 MB untuk WhatsApp.",
+    whatsappTipTitle: "Tips upload tajam ke WhatsApp Status",
+    whatsappVideoTip:
+      "Kirim MP4 hasil download dengan tombol HD ke chat diri sendiri (Message Yourself), lalu tekan Teruskan → Status Saya.",
+    whatsappPhotoTip:
+      "Pilih foto hasil download dengan tombol HD aktif saat mengunggah ke WhatsApp Status atau kirim ke diri sendiri → Teruskan.",
+    errorInvalidMedia:
+      "File tidak dapat dibaca. Pilih file MP4, MOV, WebM, JPG, PNG, atau WebP standar.",
+    errorVideoTooLarge:
+      "Ukuran video terlalu besar untuk browser. Batas maksimum adalah 500 MB.",
+    errorPhotoTooLarge:
+      "Ukuran foto terlalu besar untuk diproses. Batas maksimum adalah 50 MB.",
     errorUnsupportedCodec:
       "Codec video ini belum didukung oleh encoder browser (misalnya AV1). Konversi dulu ke MP4 H.264 atau HEVC standar.",
     errorEncodeFailed:
-      "Encoding gagal. Coba klip lebih pendek atau pilih preset lain.",
+      "Encoding gagal. Coba potong durasi lebih pendek atau pilih preset lain.",
+    errorPhotoFailed:
+      "Gagal mengoptimalkan foto ini. Coba gambar JPG, PNG, atau WebP lain.",
     errorCancelled: "Encoding dibatalkan.",
     errorUploadFailed:
-      "Gagal mengunggah untuk pengiriman WhatsApp. Kamu tetap bisa download klip langsung.",
-    footerPrivacy: "Encoding di browser",
-    footerSummary: "Pengoptimal video open-source untuk WhatsApp Status.",
+      "Gagal mengunggah untuk pengiriman WhatsApp. Kamu tetap bisa download langsung.",
+    footerPrivacy: "100% di browser",
+    footerSummary: "Pengoptimal foto & video open-source untuk Status yang jernih.",
     footerColProject: "Proyek",
     footerColConnect: "Sosial",
     footerRepo: "Repositori",

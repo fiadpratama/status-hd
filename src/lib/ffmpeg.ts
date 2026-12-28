@@ -1,5 +1,6 @@
 import { FFmpeg, type FFFSType } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
+import { BRAND } from "./brand";
 import {
   buildAudioArgs,
   buildFfmpegArgs,
@@ -350,7 +351,7 @@ function getBaseStem(fileName: string): string {
       .replace(/\.[^/.]+$/, "")
       .replace(/[^a-zA-Z0-9_-]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "wa-status"
+      .slice(0, 40) || BRAND.slug
   );
 }
 
@@ -536,6 +537,8 @@ async function runEncodePipeline(options: {
   splitDuration: SplitDuration;
   orientation?: OrientationMode;
   advanced: AdvancedSettings;
+  trimStartSec?: number;
+  trimEndSec?: number;
   forceSingleThread: boolean;
   signal?: AbortSignal;
   onProgress?: (progress: EncodeProgress) => void;
@@ -551,6 +554,8 @@ async function runEncodePipeline(options: {
     {
       targetSizeMb: settings.targetSizeMb,
       audioBitrateKbps: settings.audioBitrateKbps,
+      trimStartSec: options.trimStartSec,
+      trimEndSec: options.trimEndSec,
     }
   );
 
@@ -908,6 +913,8 @@ export async function encodeVideoForWhatsApp(options: {
   splitDuration: SplitDuration;
   orientation?: OrientationMode;
   advanced?: AdvancedSettings;
+  trimStartSec?: number;
+  trimEndSec?: number;
   signal?: AbortSignal;
   onProgress?: (progress: EncodeProgress) => void;
 }): Promise<{

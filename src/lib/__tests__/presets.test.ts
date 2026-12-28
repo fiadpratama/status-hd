@@ -4,6 +4,7 @@ import {
   buildFfmpegArgs,
   buildPass1Args,
   buildVideoFilterChain,
+  buildVideoPreviewCssFilter,
   calculateTargetBitrateKbps,
   computeTargetDimensions,
   getPresetDefaults,
@@ -12,7 +13,7 @@ import {
   planSegments,
 } from "../presets";
 
-describe("presets, pure-YUV filters, and bitrate budgeting", () => {
+describe("presets, pure-YUV filters, unified sliders, and bitrate budgeting", () => {
   it("keeps worst-case clip size strictly below 16 MB for 5s, 10s, 15s, 30s, and 60s clips", () => {
     for (const duration of [5, 10, 15, 30, 60]) {
       const segments = planSegments(duration, duration > 30 ? 60 : 30);
@@ -23,7 +24,7 @@ describe("presets, pure-YUV filters, and bitrate budgeting", () => {
     expect(calculateTargetBitrateKbps(15)).toBeGreaterThanOrEqual(7500);
   });
 
-  it("splits longer videos into 30s or 60s segments under 16 MB each", () => {
+  it("splits longer videos into 30s, 60s, full, or trimmed segments accurately", () => {
     const split30 = planSegments(75, 30);
     expect(split30.map((s) => s.durationSec)).toEqual([30, 30, 15]);
     for (const seg of split30) {
@@ -35,6 +36,21 @@ describe("presets, pure-YUV filters, and bitrate budgeting", () => {
     for (const seg of split60) {
       expect(seg.estimatedBytes).toBeLessThan(MAX_WHATSAPP_BYTES);
     }
+
+    const full30Mb = planSegments(90, "full", { targetSizeMb: 30 });
+    expect(full30Mb).toHaveLength(1);
+    expect(full30Mb[0].startSec).toBe(0);
+    expect(full30Mb[0].durationSec).toBe(90);
+    expect(full30Mb[0].estimatedBytes).toBeLessThan(30 * 1024 * 1024);
+
+    const trimmed = planSegments(100, 30, {
+      trimStartSec: 12,
+      trimEndSec: 52,
+    });
+    expect(trimmed.map((s) => [s.startSec, s.durationSec])).toEqual([
+      [12, 30],
+      [42, 10],
+    ]);
   });
 
   it("sets HD to 720p no-filter and FHD/FHD+ to 1080p with spline downscale and zero redundant scale", () => {
@@ -99,7 +115,7 @@ describe("presets, pure-YUV filters, and bitrate budgeting", () => {
     expect(fhdFrom1080).not.toContain("scale=");
   });
 
-  it("builds visible pure-YUV CAS, unsharp, eq, and denoise chains without RGB vibrance", () => {
+  it("builds visible pure-YUV CAS, gblur for negative sharpness, unsharp, eq, CSS preview, and denoise chains", () => {
     const hd = buildVideoFilterChain("hd", 1280, 720);
     const fhd = buildVideoFilterChain("fhd", 1920, 1080);
     const fhdPlus = buildVideoFilterChain("fhd-plus", 1920, 1080);
@@ -119,17 +135,44 @@ describe("presets, pure-YUV filters, and bitrate budgeting", () => {
 
     expect(fhdPlus).toContain("cas=strength=0.32");
     expect(fhdPlus).not.toContain("unsharp=");
-    expect(fhdPlus).toContain("eq=contrast=1.04:saturation=1.08");
+    expect(fhdPlus).toContain("eq=contrast=1.039:saturation=1.078");
 
     const highSharp = buildVideoFilterChain("fhd", 1920, 1080, "auto", {
       ...getPresetDefaults("fhd"),
       sharpness: 85,
-      brightness: 10,
+      brightness: 50,
     });
     expect(highSharp).toContain("unsharp=3:3:");
     expect(highSharp).toContain("brightness=0.1");
 
+    const soft = buildVideoFilterChain("fhd", 1920, 1080, "auto", {
+      ...getPresetDefaults("fhd"),
+      sharpness: -50,
+      saturation: -100,
+    });
+    expect(soft).toContain("gblur=sigma=0.7:planes=1");
+    expect(soft).toContain("saturation=0");
+
     expect(denoised).toContain("hqdn3d=2.2:1.6:4.0:3.0");
+
+    expect(
+      buildVideoPreviewCssFilter({
+        sharpness: 0,
+        saturation: 0,
+        contrast: 0,
+        brightness: 0,
+      })
+    ).toBe("none");
+    const previewCss = buildVideoPreviewCssFilter({
+      sharpness: -50,
+      saturation: 50,
+      contrast: 50,
+      brightness: 50,
+    });
+    expect(previewCss).toContain("brightness(1.100)");
+    expect(previewCss).toContain("contrast(1.150)");
+    expect(previewCss).toContain("saturate(1.300)");
+    expect(previewCss).toContain("blur(0.70px)");
   });
 
   it("maps only primary audio track, preserves original fps by default, and supports 30/50 fps and 2-pass", () => {
@@ -220,11 +263,11 @@ describe("presets, pure-YUV filters, and bitrate budgeting", () => {
 
     const defaults = getPresetDefaults("fhd");
     expect(isAdvancedCustomized("fhd", defaults)).toBe(false);
-    expect(isAdvancedCustomized("fhd", { ...defaults, sharpness: 80 })).toBe(true);
+    expect(isAdvancedCustomized("fhd", { ...defaults, sharpness: -20 })).toBe(true);
     expect(isAdvancedCustomized("fhd", { ...defaults, frameRate: "50" })).toBe(true);
     expect(isAdvancedCustomized("fhd", { ...defaults, brightness: 5 })).toBe(true);
     expect(isAdvancedCustomized("fhd", { ...defaults, encoderSpeed: "best" })).toBe(true);
-    expect(isAdvancedCustomized("fhd", { ...defaults, targetSizeMb: 8 })).toBe(true);
+    expect(isAdvancedCustomized("fhd", { ...defaults, targetSizeMb: 30 })).toBe(true);
     expect(isAdvancedCustomized("fhd", { ...defaults, audioBitrateKbps: 192 })).toBe(true);
 
     const smallBudget = planSegments(15, 30, { targetSizeMb: 8, audioBitrateKbps: 96 });

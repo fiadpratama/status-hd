@@ -1,10 +1,13 @@
 import crypto from "crypto";
 import { del, list, put } from "@vercel/blob";
 
+export type JobMediaType = "video" | "image";
+
 export interface JobClip {
   url: string;
   sizeBytes: number;
   durationSec: number;
+  mediaType?: JobMediaType;
 }
 
 export interface DeliveryJob {
@@ -46,6 +49,24 @@ export function isValidTempBlobUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function isValidTempBlobUrlForType(
+  rawUrl: string,
+  mediaType: JobMediaType
+): boolean {
+  if (!isValidTempBlobUrl(rawUrl)) {
+    return false;
+  }
+  const pathname = new URL(rawUrl).pathname.toLowerCase();
+  if (mediaType === "image") {
+    return (
+      pathname.endsWith(".jpg") ||
+      pathname.endsWith(".jpeg") ||
+      pathname.endsWith(".webp")
+    );
+  }
+  return pathname.endsWith(".mp4");
 }
 
 export function jobManifestPath(code: string): string {

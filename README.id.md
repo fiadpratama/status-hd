@@ -1,44 +1,46 @@
 # Status HD
 
-[English](README.md) | Bahasa Indonesia · [Aplikasi Live](https://wa-status-hd.vercel.app)
+[English](README.md) | Bahasa Indonesia · [Aplikasi Live](https://statushd.vercel.app)
 
 ---
 
-**Status HD** (`wa-status-hd`) adalah pengoptimal video berbasis browser yang dirancang khusus untuk WhatsApp Status. Video di-encode dan dipotong otomatis secara lokal menggunakan WebAssembly (`ffmpeg.wasm`) dengan profil H.264 terkalibrasi WhatsApp agar hasil tetap tajam, halus, dan natural tanpa terkena kompresi agresif aplikasi WhatsApp HP.
+**Status HD** (`status-hd`) adalah pengoptimal foto dan video berbasis browser yang dirancang untuk WhatsApp Status dan berbagi konten mobile berketajaman tinggi. Foto diproses secara lokal melalui sRGB Canvas (`ImageBitmap`) dengan pratinjau Before/After interaktif, dan video di-encode secara lokal melalui WebAssembly (`ffmpeg.wasm`) dengan profil H.264 terkalibrasi WhatsApp agar hasil tetap tajam, halus, dan natural.
 
 ## Ringkasan Sistem
 
-- **Browser Video Engine:** Berjalan lokal di perangkat pengguna melalui `@ffmpeg/ffmpeg` (mendeteksi WASM multi-thread secara otomatis saat `crossOriginIsolated` aktif dan melakukan fallback mulus ke mode single-thread jika tidak didukung, misalnya pada Safari/iOS).
-- **Backend Pengiriman WhatsApp (Opsional):** Serverless Next.js API routes di Vercel menggunakan direct client upload ke Vercel Blob serta webhook resmi Meta WhatsApp Cloud API agar klip hasil dapat dikirim ke chat lalu diteruskan ke **Status Saya** tanpa re-encode ulang di HP.
-- **Privasi & Pembersihan Otomatis:** Mode Download dan Bagikan langsung tidak pernah mengunggah file ke server. Manifest kode pengiriman sekali pakai langsung dihapus begitu diklaim, dan klip sementara yang diunggah untuk pengiriman chat WA dibersihkan setiap jam melalui private Vercel Schedule (retensi maksimum: 1 jam).
+- **Browser Photo Engine:** Berjalan lokal dalam `<150 ms` memakai `ImageBitmap` dan sRGB Canvas dengan downscaling progresif, penajaman adaptif khusus luminans, clarity midtone, keseimbangan warna hangat/dingin, perbandingan interaktif **Before / After**, paste clipboard `Ctrl+V`, serta ekspor target ukuran (`JPEG` / `WebP` untuk `600 KB`, `1,5 MB`, atau `3 MB`).
+- **Browser Video Engine:** Berjalan lokal di perangkat pengguna melalui `@ffmpeg/ffmpeg` (mendeteksi WASM multi-thread secara otomatis saat `crossOriginIsolated` aktif dan melakukan fallback mulus ke mode single-thread jika tidak didukung, misalnya pada Safari/iOS). Dilengkapi **Trim** ringan, mode potong `30d` / `60d` / `Penuh`, target ukuran hingga `30 MB`, dan pratinjau filter langsung.
+- **Skala Kontrol Seragam `-100` hingga `+100`:** Seluruh pengaturan visual pada Foto (`Ketajaman`, `Clarity`, `Saturasi`, `Kontras`, `Kecerahan`, `Kehangatan`) maupun Video (`Ketajaman`, `Saturasi`, `Kontras`, `Kecerahan`) menggunakan skala identik `-100` sampai `+100` dengan `0` sebagai netral. Klik dua kali angka untuk reset ke `0`.
+- **Backend Pengiriman WhatsApp (Opsional):** Serverless Next.js API routes di Vercel menggunakan direct client upload ke Vercel Blob serta webhook resmi Meta WhatsApp Cloud API agar foto (`<= 5 MB`) dan klip video (`<= 16 MB`) dapat dikirim ke chat lalu diteruskan ke **Status Saya** tanpa re-encode ulang di HP.
+- **Privasi & Pembersihan Otomatis:** Mode Download dan Bagikan langsung tidak pernah mengunggah file ke server. Manifest kode pengiriman sekali pakai langsung dihapus begitu diklaim, dan file sementara yang diunggah untuk pengiriman chat WA dibersihkan setiap jam melalui private Vercel Schedule (retensi maksimum: 1 jam).
 
 ## Preset Kualitas
 
-Seluruh preset mendukung orientasi **Asli**, **Potret 9:16**, dan **Lanskap 16:9**, memakai pipeline murni YUV H.264 High (`L4.2`, B-frames, `aq-mode=2`, `yuv420p`, BT.709, AAC stereo `48 kHz`, `+faststart`), mempertahankan kehalusan frame rate asli secara default (dengan opsi **50 fps** dan **30 fps** di **Pengaturan lanjutan**), serta memaksimalkan bitrate dengan aman di bawah batas 16 MB WhatsApp. Setiap preset otomatis menyinkronkan panel **Pengaturan lanjutan** (ketajaman, saturasi, kontras, kecerahan, redam noise, frame rate, kecepatan encoder, 1 Pass / 2 Pass, batas ukuran, bitrate audio, dan resolusi maks).
+Seluruh preset mendukung orientasi **Asli**, **Potret 9:16**, dan **Lanskap 16:9**. Output video memakai pipeline murni YUV H.264 High (`L4.2`, B-frames, `aq-mode=2`, `yuv420p`, BT.709, AAC stereo `48 kHz`, `+faststart`) dan mempertahankan kehalusan frame rate asli secara default (dengan opsi **50 fps** dan **30 fps** di **Pengaturan lanjutan**). Output foto memakai downscaling progresif dan penajaman luminans yang aman di bawah batas ukuran target.
 
-| Preset | Profil Pemrosesan | Rekomendasi Penggunaan |
-| :--- | :--- | :--- |
-| **HD** | Encoding cepat 720p sesuai frame rate asli tanpa filter warna maupun ketajaman. | Encoding tercepat, klip 60 detik, atau perangkat spesifikasi rendah; menjaga warna dan tekstur asli tetap murni. |
-| **FHD** *(Default)* | Encoding 1080p seimbang dengan Contrast Adaptive Sharpening (`CAS`) serta penyesuaian kontras dan saturasi natural. | Video status harian, downscale 4K→1080p, dan video 60 fps yang mulus tanpa pecah. |
-| **FHD+** | Encoding 1080p **2 Pass** (dengan fallback otomatis ke 1 Pass), ketajaman adaptif lebih tegas, dan alokasi bitrate dinamis (burst hingga 15,5 Mbps). | Panning kamera cepat, tekstur padat, klip game, atau video yang butuh detail maksimal di bawah 16 MB. |
+| Preset | Profil Foto | Profil Video | Rekomendasi Penggunaan |
+| :--- | :--- | :--- | :--- |
+| **HD** | Downscale cepat `1280 px` dengan seluruh filter netral `0` (`JPEG`, target `1,5 MB`). | Encoding cepat `720p` sesuai frame rate asli tanpa filter warna maupun ketajaman. | Proses tercepat, klip `60d`, atau perangkat spesifikasi rendah; menjaga warna dan tekstur asli tetap murni. |
+| **FHD** *(Default)* | Output seimbang `1920 px` dengan penajaman luminans halus, clarity, dan tone natural (target `1,5 MB`). | Encoding `1080p` seimbang dengan Contrast Adaptive Sharpening (`CAS`) serta penyesuaian tone natural. | Foto dan video status harian, downscale `4K → 1080p`, dan video `60 fps` yang mulus tanpa pecah. |
+| **FHD+** | Output detail tinggi `2048 px` dengan penajaman lebih tegas dan batas ukuran `3 MB`. | Encoding `1080p` **2 Pass** (dengan fallback otomatis ke 1 Pass), ketajaman lebih tegas, dan burst bitrate hingga `15,5 Mbps`. | Gerakan kamera cepat, tekstur padat, teks tajam, atau rekaman yang butuh detail maksimal. |
 
 ## Cara Menggunakan
 
-1. **Pilih Video:** Buka aplikasi web dari HP atau desktop, lalu pilih file MP4, MOV, atau WebM (maksimal 500 MB).
-2. **Atur Preset, Durasi & Orientasi:** Pilih **HD**, **FHD**, atau **FHD+**, atur panjang klip otomatis **30 detik** atau **60 detik**, pilih **Asli**, **Potret 9:16**, atau **Lanskap 16:9**, dan sesuaikan **Pengaturan lanjutan** bila perlu.
-3. **Proses Secara Lokal:** Tekan **Optimasi video** dan tunggu proses encoding selesai di browser perangkat kamu.
+1. **Pilih Foto atau Video:** Buka aplikasi web dari HP atau desktop, lalu pilih foto (`JPG`, `PNG`, `WebP`, maks `50 MB` — atau tempel dengan `Ctrl+V`) atau video (`MP4`, `MOV`, `WebM`, maks `500 MB`).
+2. **Atur Preset & Bingkai:** Pilih **HD**, **FHD**, atau **FHD+**, atur orientasi **Asli**, **Potret 9:16**, atau **Lanskap 16:9**, opsional potong awal/akhir (Trim) atau durasi klip video (`30d`, `60d`, atau `Penuh`), dan sesuaikan kontrol **Pengaturan lanjutan** pada skala `-100` sampai `+100`.
+3. **Pratinjau & Ekspor Lokal:** Foto langsung menampilkan perbandingan **Before / After** dan siap diunduh instan; untuk video, lihat pratinjau filter lalu tekan **Optimasi video** untuk memproses lokal.
 4. **Unggah ke Status:**
-   - **Kirim ke Chat WhatsApp (Disarankan jika aktif):** Tekan **Kirim ke WhatsApp** untuk mengirim kode sekali pakai ke bot, terima klip HD di chat, lalu pilih **Teruskan (Forward) → Status Saya**.
-   - **Download / Bagikan Langsung:** Simpan klip MP4 langsung ke perangkat kamu (100% lokal dan gratis).
+   - **Kirim ke Chat WhatsApp (Disarankan jika aktif):** Tekan **Kirim ke WhatsApp** untuk mengirim kode sekali pakai ke bot, terima foto atau klip HD di chat, lalu pilih **Teruskan (Forward) → Status Saya**.
+   - **Download / Bagikan Langsung:** Simpan foto atau klip MP4 langsung ke perangkat kamu (100% lokal dan gratis).
 
 <details>
 <summary>Self-Hosting & Pengembangan Lokal (Opsional)</summary>
 
-**Prasyarat:** Node.js 22+ dan npm. Encoding lokal di browser serta download langsung dapat berjalan tanpa konfigurasi environment variables apa pun.
+**Prasyarat:** Node.js 22+ dan npm. Optimasi foto/video lokal di browser serta download langsung dapat berjalan tanpa konfigurasi environment variables apa pun.
 
 ```bash
-git clone https://github.com/fiadpratama/wa-status-hd.git
-cd wa-status-hd
+git clone https://github.com/fiadpratama/status-hd.git
+cd status-hd
 npm install
 cp .env.example .env.local
 npm run dev
@@ -56,7 +58,7 @@ Untuk mengaktifkan mode **Kirim ke Chat WhatsApp** di Vercel:
 | `WHATSAPP_ACCESS_TOKEN` | Token permanen System User dengan izin `whatsapp_business_messaging`. |
 | `WHATSAPP_VERIFY_TOKEN` | String acak untuk verifikasi awal webhook Meta. |
 | `WHATSAPP_APP_SECRET` | App Secret Meta untuk memverifikasi `X-Hub-Signature-256` di setiap event webhook. |
-| `BLOB_READ_WRITE_TOKEN` | Token Vercel Blob untuk penyimpanan video sementara (terpasang otomatis di Vercel). |
+| `BLOB_READ_WRITE_TOKEN` | Token Vercel Blob untuk penyimpanan media sementara (terpasang otomatis di Vercel). |
 
 3. Deploy ke Vercel (`vercel deploy --prod`) dan arahkan Callback URL webhook Meta ke `https://<domain-kamu>/api/whatsapp/webhook` dengan langganan field `messages`. Pembersihan otomatis tiap jam (`/api/cleanup`) sudah dikonfigurasi di `vercel.json` melalui Vercel Schedules.
 
@@ -64,9 +66,9 @@ Untuk mengaktifkan mode **Kirim ke Chat WhatsApp** di Vercel:
 
 ## Privasi & Keamanan
 
-- **Pemrosesan Lokal sebagai Default:** Memilih **Download** atau **Bagikan** menjaga video sepenuhnya di memori browser perangkat kamu tanpa mengunggah apa pun ke server.
-- **Retensi Media Sangat Singkat:** Manifest kode pengiriman langsung dihapus saat diklaim untuk mencegah pemakaian ulang, dan file MP4 sementara dibersihkan setiap jam oleh private Vercel Schedule (retensi maksimum: 1 jam).
-- **Webhook Terverifikasi & Header Ketat:** Setiap permintaan webhook diverifikasi memakai HMAC-SHA256 (`X-Hub-Signature-256`) dengan perbandingan *constant-time*, endpoint upload dan job menerapkan validasi *same-origin* serta *rate limiting*, disertai header CSP, COOP/COEP, HSTS, Referrer-Policy, dan Permissions-Policy yang ketat.
+- **Pemrosesan Lokal sebagai Default:** Memilih **Download** atau **Bagikan** menjaga foto dan video sepenuhnya di memori browser perangkat kamu tanpa mengunggah apa pun ke server.
+- **Retensi Media Sangat Singkat:** Manifest kode pengiriman langsung dihapus saat diklaim untuk mencegah pemakaian ulang, dan file sementara dibersihkan setiap jam oleh private Vercel Schedule (retensi maksimum: 1 jam).
+- **Webhook Terverifikasi & Header Ketat:** Setiap permintaan webhook diverifikasi memakai HMAC-SHA256 (`X-Hub-Signature-256`) dengan perbandingan *constant-time*, endpoint upload dan job menerapkan validasi *same-origin*, penguncian ekstensi MIME/ukuran, serta *rate limiting*, disertai header CSP, COOP/COEP, HSTS, Referrer-Policy, dan Permissions-Policy yang ketat.
 - **Data Minimal & Tanpa Akun:** Tidak perlu login, tidak memakai cookie pelacakan (hanya cookie fungsional `statushd_lang` untuk menyimpan pilihan bahasa), tidak menyimpan riwayat pesan, dan nomor pengirim selalu di-mask pada log server.
 
 ## Lisensi

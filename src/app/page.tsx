@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { VideoProcessor } from "@/components/VideoProcessor";
+import { MediaStudio } from "@/components/MediaStudio";
 import { LOCALE_COOKIE_NAME, type Locale } from "@/lib/i18n";
 import { isWhatsAppBotConfigured } from "@/lib/whatsapp";
 
@@ -12,7 +12,7 @@ export default async function HomePage() {
   const whatsappEnabled = isWhatsAppBotConfigured();
 
   return (
-    <VideoProcessor
+    <MediaStudio
       initialLocale={initialLocale}
       whatsappEnabled={whatsappEnabled}
     />

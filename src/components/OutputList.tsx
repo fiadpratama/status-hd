@@ -6,25 +6,19 @@ import {
   AlertCircle,
   Check,
   Copy,
-  Download,
   ExternalLink,
   MessageCircle,
-  Share2,
 } from "lucide-react";
 import type { EncodedSegment } from "@/lib/ffmpeg";
 import type { Dictionary } from "@/lib/i18n";
-import {
-  formatBytes,
-  formatDuration,
-  type MaxResolution,
-  type OrientationMode,
-} from "@/lib/presets";
+import { PHOTO_MAX_WHATSAPP_BYTES, type EncodedPhoto } from "@/lib/photo";
+import { MAX_WHATSAPP_BYTES } from "@/lib/presets";
 
 interface OutputListProps {
   t: Dictionary;
+  mediaKind: "photo" | "video";
   segments: EncodedSegment[];
-  orientation: OrientationMode;
-  maxResolution: MaxResolution;
+  photo: EncodedPhoto | null;
   whatsappEnabled: boolean;
 }
 
@@ -36,9 +30,9 @@ interface DeliveryResult {
 
 export function OutputList({
   t,
+  mediaKind,
   segments,
-  orientation,
-  maxResolution,
+  photo,
   whatsappEnabled,
 }: OutputListProps) {
   const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
@@ -46,39 +40,21 @@ export function OutputList({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const canShareFiles =
-    typeof navigator !== "undefined" &&
-    typeof navigator.canShare === "function";
+  const hasOutput =
+    mediaKind === "photo" ? Boolean(photo) : segments.length > 0;
+  if (!hasOutput) {
+    return null;
+  }
 
-  const handleDownload = (segment: EncodedSegment) => {
-    const link = document.createElement("a");
-    link.href = segment.objectUrl;
-    link.download = segment.fileName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  };
+  const exceedsWhatsAppLimit =
+    mediaKind === "photo"
+      ? Boolean(photo && photo.sizeBytes > PHOTO_MAX_WHATSAPP_BYTES)
+      : segments.some((seg) => seg.sizeBytes > MAX_WHATSAPP_BYTES);
 
-  const handleShare = async (segment: EncodedSegment) => {
-    const file = new File([segment.blob], segment.fileName, {
-      type: "video/mp4",
-    });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({
-          files: [file],
-          title: segment.fileName,
-        });
-        return;
-      } catch {
-        return;
-      }
-    }
-    handleDownload(segment);
-  };
+  const totalItems = mediaKind === "photo" ? 1 : segments.length;
 
   const handlePrepareWhatsApp = async () => {
-    if (segments.length === 0) {
+    if (!hasOutput || exceedsWhatsAppLimit) {
       return;
     }
 
@@ -90,17 +66,21 @@ export function OutputList({
         url: string;
         sizeBytes: number;
         durationSec: number;
+        mediaType: "image" | "video";
       }> = [];
 
-      for (let i = 0; i < segments.length; i += 1) {
-        setUploadingIndex(i + 1);
-        const seg = segments[i];
-        const file = new File([seg.blob], seg.fileName, { type: "video/mp4" });
-        const uniqueSuffix =
-          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-            ? crypto.randomUUID().slice(0, 8)
-            : Math.random().toString(36).slice(2, 10);
-        const safePath = `temp-videos/clip-${Date.now()}-${uniqueSuffix}-${i + 1}.mp4`;
+      const uniqueBase =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID().slice(0, 8)
+          : Math.random().toString(36).slice(2, 10);
+
+      if (mediaKind === "photo" && photo) {
+        setUploadingIndex(1);
+        const ext = photo.mimeType === "image/webp" ? "webp" : "jpg";
+        const file = new File([photo.blob], photo.fileName, {
+          type: photo.mimeType,
+        });
+        const safePath = `temp-videos/photo-${Date.now()}-${uniqueBase}.${ext}`;
         const blob = await upload(safePath, file, {
           access: "public",
           handleUploadUrl: "/api/upload",
@@ -108,9 +88,30 @@ export function OutputList({
 
         uploadedClips.push({
           url: blob.url,
-          sizeBytes: seg.sizeBytes,
-          durationSec: seg.durationSec,
+          sizeBytes: photo.sizeBytes,
+          durationSec: 1,
+          mediaType: "image",
         });
+      } else {
+        for (let i = 0; i < segments.length; i += 1) {
+          setUploadingIndex(i + 1);
+          const seg = segments[i];
+          const file = new File([seg.blob], seg.fileName, {
+            type: "video/mp4",
+          });
+          const safePath = `temp-videos/clip-${Date.now()}-${uniqueBase}-${i + 1}.mp4`;
+          const blob = await upload(safePath, file, {
+            access: "public",
+            handleUploadUrl: "/api/upload",
+          });
+
+          uploadedClips.push({
+            url: blob.url,
+            sizeBytes: seg.sizeBytes,
+            durationSec: seg.durationSec,
+            mediaType: "video",
+          });
+        }
       }
 
       const response = await fetch("/api/jobs", {
@@ -141,218 +142,115 @@ export function OutputList({
     }
   };
 
-  if (segments.length === 0) {
-    const isLandscape = orientation === "landscape";
-    const ratioLabel = isLandscape
-      ? `16:9 · ${maxResolution}p`
-      : orientation === "portrait"
-        ? `9:16 · ${maxResolution}p`
-        : maxResolution === 1080
-          ? "1080p FHD"
-          : "720p HD";
-
-    return (
-      <section className="workbench-panel flex min-h-72 flex-col items-center justify-center rounded-2xl border border-(--border-hairline) bg-(--surface-panel) p-5 text-center sm:min-h-120 sm:p-8 md:sticky md:top-8">
-        <div
-          className={`flex w-full flex-col justify-between rounded-[22px] border border-(--border-strong) bg-(--surface-canvas) p-4 transition-all duration-300 ${
-            isLandscape
-              ? "aspect-video max-w-95"
-              : "aspect-9/16 max-w-50 sm:max-w-58.75"
-          }`}
-        >
-          <div className="grid grid-cols-2 gap-1.5">
-            <span className="h-1 rounded-full bg-(--accent-soft-tone)" />
-            <span className="h-1 rounded-full bg-(--border-hairline)" />
-          </div>
-
-          <div className="px-1 py-4">
-            <p className="font-display text-lg font-medium text-(--ink-primary)">
-              {t.outputEmptyTitle}
-            </p>
-            <p className="mt-2 text-xs leading-relaxed text-(--ink-secondary)">
-              {t.outputEmptySubtitle}
-            </p>
-          </div>
-
-          <div className="font-mono-tech flex items-center justify-between border-t border-(--border-hairline) pt-2.5 text-[0.65rem] text-(--ink-muted)">
-            <span>{ratioLabel}</span>
-            <span>&lt;16 MB</span>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
   return (
-    <section className="workbench-panel space-y-4 rounded-2xl border border-(--border-hairline) bg-(--surface-panel) p-4 md:sticky md:top-8">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs font-medium text-(--ink-secondary)">
-          {t.outputHeading}
-        </h2>
-        <span className="font-mono-tech text-xs text-(--ink-secondary)">
-          {segments.length} {t.clipsUnit}
-        </span>
-      </div>
+    <div className="border-t border-(--border-hairline) px-5 py-4">
+      <div className="flex items-start gap-2.5">
+        <MessageCircle
+          className="mt-0.5 h-4 w-4 shrink-0 text-(--accent)"
+          aria-hidden="true"
+        />
+        <div className="min-w-0 flex-1 space-y-2.5">
+          <div>
+            <h3 className="text-xs font-semibold text-(--ink-primary)">
+              {whatsappEnabled ? t.whatsappHeading : t.whatsappTipTitle}
+            </h3>
+            <p className="mt-0.5 text-xs leading-relaxed text-(--ink-secondary)">
+              {whatsappEnabled
+                ? exceedsWhatsAppLimit
+                  ? t.whatsappLimitExceeded
+                  : t.whatsappDescription
+                : mediaKind === "photo"
+                  ? t.whatsappPhotoTip
+                  : t.whatsappVideoTip}
+            </p>
+          </div>
 
-      <div className="space-y-3">
-        {segments.map((segment) => (
-          <article
-            key={segment.fileName}
-            className="reveal-soft overflow-hidden rounded-xl border border-(--border-hairline) bg-(--surface-card)"
-          >
-            <div className="bg-[#0e0d0c]">
-              <video
-                src={segment.objectUrl}
-                controls
-                playsInline
-                preload="metadata"
-                className="mx-auto max-h-72 w-full object-contain"
-              />
+          {whatsappEnabled && !exceedsWhatsAppLimit && !delivery ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={uploadingIndex !== null}
+                onClick={handlePrepareWhatsApp}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-(--border-strong) bg-(--surface-canvas) px-3.5 py-1.5 text-xs font-semibold text-(--ink-primary) hover:border-(--accent) hover:text-(--accent) disabled:opacity-50"
+              >
+                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {uploadingIndex !== null
+                    ? t.uploadingClips(uploadingIndex, totalItems)
+                    : t.sendToWhatsappButton}
+                </span>
+              </button>
+
+              {uploadingIndex !== null ? (
+                <progress
+                  className="hd-progress"
+                  aria-label={t.uploadingClips(uploadingIndex, totalItems)}
+                />
+              ) : null}
+
+              {uploadError ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 border-l-2 border-(--danger) pl-2.5 text-xs text-(--danger)"
+                >
+                  <AlertCircle
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{uploadError}</span>
+                </div>
+              ) : null}
             </div>
+          ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-(--ink-primary)">
-                  {t.partLabel(segment.index, segment.total)}
-                </p>
-                <p className="font-mono-tech mt-0.5 text-[0.7rem] text-(--ink-secondary)">
-                  {formatBytes(segment.sizeBytes)} ·{" "}
-                  {formatDuration(segment.durationSec)} ·{" "}
-                  {segment.videoBitrateKbps} kbps
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {canShareFiles ? (
+          {delivery ? (
+            <div className="reveal-soft space-y-2.5 border-t border-(--border-hairline) pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-(--ink-primary)">
+                  {t.whatsappReadyTitle}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <code className="font-mono-tech rounded-sm bg-(--accent-wash) px-2 py-0.5 text-xs font-semibold text-(--ink-primary)">
+                    {delivery.code}
+                  </code>
                   <button
                     type="button"
-                    onClick={() => handleShare(segment)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-(--border-hairline) bg-(--surface-panel) px-3.5 py-1.5 text-xs font-medium text-(--ink-primary) hover:border-(--border-strong)"
+                    onClick={() => handleCopyCode(delivery.code)}
+                    className="inline-flex items-center gap-1 rounded-sm border border-(--border-hairline) px-2 py-0.5 text-[0.72rem] font-medium text-(--ink-primary) hover:border-(--border-strong)"
                   >
-                    <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{t.shareButton}</span>
+                    {copied ? (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    <span>{copied ? t.copiedLabel : t.copyCodeButton}</span>
                   </button>
-                ) : null}
-
-                <button
-                  type="button"
-                  onClick={() => handleDownload(segment)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-(--ink-primary) px-4 py-1.5 text-xs font-medium text-(--surface-canvas) hover:opacity-90"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{t.downloadButton}</span>
-                </button>
+                </div>
               </div>
-            </div>
-          </article>
-        ))}
-      </div>
 
-      <div className="rounded-xl bg-(--surface-recessed) p-4">
-        <div className="flex items-start gap-2.5">
-          <MessageCircle
-            className="mt-0.5 h-4 w-4 shrink-0 text-(--accent)"
-            aria-hidden="true"
-          />
-          <div className="min-w-0 flex-1 space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-(--ink-primary)">
-                {t.whatsappHeading}
-              </h3>
-              <p className="mt-0.5 text-xs leading-relaxed text-(--ink-secondary)">
-                {whatsappEnabled
-                  ? t.whatsappDescription
-                  : t.whatsappUnavailableNote}
+              <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-(--ink-secondary)">
+                {t.whatsappReadySteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+
+              <a
+                href={delivery.waLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cta-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold"
+              >
+                <span>{t.openWhatsappButton}</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+
+              <p className="text-[0.7rem] text-(--ink-muted)">
+                {t.expiresNote}
               </p>
             </div>
-
-            {whatsappEnabled && !delivery ? (
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  disabled={uploadingIndex !== null}
-                  onClick={handlePrepareWhatsApp}
-                  className="cta-primary inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold sm:w-auto"
-                >
-                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    {uploadingIndex !== null
-                      ? t.uploadingClips(uploadingIndex, segments.length)
-                      : t.sendToWhatsappButton}
-                  </span>
-                </button>
-
-                {uploadingIndex !== null ? (
-                  <progress
-                    className="hd-progress"
-                    aria-label={t.uploadingClips(uploadingIndex, segments.length)}
-                  />
-                ) : null}
-
-                {uploadError ? (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 rounded-lg border border-(--danger) bg-(--danger-soft) p-2.5 text-xs text-(--danger)"
-                  >
-                    <AlertCircle
-                      className="mt-0.5 h-4 w-4 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>{uploadError}</span>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {delivery ? (
-              <div className="reveal-soft space-y-3 rounded-xl border border-(--border-hairline) bg-(--surface-card) p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-(--ink-primary)">
-                    {t.whatsappReadyTitle}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <code className="font-mono-tech rounded-md border border-(--accent-border) bg-(--accent-wash) px-2.5 py-1 text-xs font-semibold text-(--ink-primary)">
-                      {delivery.code}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyCode(delivery.code)}
-                      className="inline-flex items-center gap-1 rounded-md border border-(--border-hairline) bg-(--surface-panel) px-2.5 py-1 text-xs font-medium text-(--ink-primary) hover:border-(--border-strong)"
-                    >
-                      {copied ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>{copied ? t.copiedLabel : t.copyCodeButton}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-(--ink-secondary)">
-                  {t.whatsappReadySteps.map((step) => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-
-                <a
-                  href={delivery.waLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="cta-primary inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold sm:w-auto"
-                >
-                  <span>{t.openWhatsappButton}</span>
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
-
-                <p className="text-[0.7rem] text-(--ink-muted)">
-                  {t.expiresNote}
-                </p>
-              </div>
-            ) : null}
-          </div>
+          ) : null}
         </div>
       </div>
-    </section>
+    </div>
   );
 }
