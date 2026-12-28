@@ -1,6 +1,6 @@
 # Status HD
 
-[English](README.md) | Bahasa Indonesia · [Aplikasi Live](https://statushd.vercel.app)
+[English](README.md) | Bahasa Indonesia · [Aplikasi Live](https://getstatushd.vercel.app)
 
 ---
 
@@ -8,9 +8,10 @@
 
 ## Ringkasan Sistem
 
-- **Browser Photo Engine:** Berjalan lokal dalam `<150 ms` memakai `ImageBitmap` dan sRGB Canvas dengan downscaling progresif, penajaman adaptif khusus luminans, kejernihan midtone, suhu warna Kelvin simetris (`3500K–9500K`, netral `6500K`), Putar 90° / Balik Horizontal, Undo/Redo (`Ctrl+Z`), pratinjau interaktif **Banding / Hasil / Asli** lengkap dengan Zoom/Pan & Layar Penuh (`F`), paste clipboard `Ctrl+V`, serta ekspor target ukuran (`JPEG` / `WebP` untuk `600 KB`, `1,5 MB`, atau `3 MB`).
-- **Browser Video Engine:** Berjalan lokal di perangkat pengguna melalui `@ffmpeg/ffmpeg` (mendeteksi WASM multi-thread secara otomatis saat `crossOriginIsolated` aktif dan melakukan fallback mulus ke mode single-thread jika tidak didukung, misalnya pada Safari/iOS). Dilengkapi **Timeline Trim Scrubber** interaktif dengan preview frame real-time dan penanda batas potong otomatis, mode `30d` / `60d` / `Penuh`, target ukuran hingga `30 MB`, dan pratinjau filter langsung.
-- **Kontrol Gambar Bipolar Simetris:** Seluruh pengaturan visual pada Foto (`Ketajaman`, `Kejernihan`, `Suhu 3500K–9500K`, `Saturasi`, `Kontras`, `Kecerahan`) maupun Video (`Ketajaman`, `Saturasi`, `Kontras`, `Kecerahan`) sejajar di garis tengah netral dengan bipolar active fill. Klik angka atau klik ganda slider untuk reset ke netral.
+- **Browser Photo Engine:** Berjalan lokal dalam `<150 ms` memakai `ImageBitmap` dan sRGB Canvas dengan downscaling progresif, penajaman adaptif khusus luminans, kejernihan midtone, suhu warna Kelvin simetris (`3500K–9500K`, netral `6500K`), Putar 90° / Balik Horizontal, **Posisi crop** live untuk `9:16` / `16:9`, Undo/Redo (`Ctrl+Z`), pratinjau interaktif **Banding / Hasil / Asli** dengan pinch-to-zoom 2 jari, scroll otomatis saat pan mentok, paste clipboard `Ctrl+V`, buffer memori agar tahan saat tab idle, serta ekspor target ukuran (`JPEG` / `WebP` untuk `600 KB`, `1,5 MB`, atau `3 MB`).
+- **Browser Video Engine:** Berjalan lokal melalui `@ffmpeg/ffmpeg` dengan deteksi otomatis WASM multi-thread / single-thread, cache biner per sesi, dan daur ulang memori worker berkala untuk video panjang. Dilengkapi **Timeline Filmstrip** per frame dengan penggaris durasi adaptif, penanda batas potong otomatis, kontrol `Mulai` (`I`) / `Akhir` (`O`) / `Loop` / lompat frame, pratinjau live crop `9:16` / `16:9` & filter, mode `30d` / `60d` / `Penuh`, opsi bisukan audio, serta target ukuran hingga `30 MB`.
+- **Layar Penuh Media (`F`):** Penampil top-layer native untuk foto dan video tanpa memotong rasio aspek, berlatar buram kaca adaptif mode terang/gelap, dock mengambang auto-hide (`3 detik`), serta kunci orientasi lanskap otomatis di HP untuk media lanskap.
+- **Kontrol Gambar Bipolar Simetris:** Seluruh pengaturan visual pada Foto (`Ketajaman`, `Kejernihan`, `Suhu`, `Saturasi`, `Kontras`, `Kecerahan`) maupun Video (`Ketajaman`, `Saturasi`, `Kontras`, `Kecerahan`) memakai skala seragam `-100` sampai `+100` dengan titik netral di tengah (`6500K` untuk suhu). Klik angka atau klik ganda slider untuk reset.
 - **Backend Pengiriman WhatsApp (Opsional):** Serverless Next.js API routes di Vercel menggunakan direct client upload ke Vercel Blob serta webhook resmi Meta WhatsApp Cloud API agar foto (`<= 5 MB`) dan klip video (`<= 16 MB`) dapat dikirim ke chat lalu diteruskan ke **Status Saya** tanpa re-encode ulang di HP.
 - **Privasi & Pembersihan Otomatis:** Mode Download dan Bagikan langsung tidak pernah mengunggah file ke server. Manifest kode pengiriman sekali pakai langsung dihapus begitu diklaim, dan file sementara yang diunggah untuk pengiriman chat WA dibersihkan setiap jam melalui private Vercel Schedule (retensi maksimum: 1 jam).
 

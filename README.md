@@ -1,6 +1,6 @@
 # Status HD
 
-English | [Bahasa Indonesia](README.id.md) · [Live App](https://statushd.vercel.app)
+English | [Bahasa Indonesia](README.id.md) · [Live App](https://getstatushd.vercel.app)
 
 ---
 
@@ -8,9 +8,10 @@ English | [Bahasa Indonesia](README.id.md) · [Live App](https://statushd.vercel
 
 ## System Overview
 
-- **Browser Photo Engine:** Runs locally in `<150 ms` using `ImageBitmap` and sRGB Canvas with progressive downscaling, luminance-only edge-adaptive sharpening, midtone clarity, symmetric Kelvin white-balance temperature (`3500K–9500K`, neutral `6500K`), Rotate 90° / Flip H, Undo/Redo (`Ctrl+Z`), interactive **Split / Result / Original** preview with Zoom/Pan & Fullscreen (`F`), `Ctrl+V` clipboard paste, and smart target-size export (`JPEG` / `WebP` for `600 KB`, `1.5 MB`, or `3 MB`).
-- **Browser Video Engine:** Runs locally on the user's device via `@ffmpeg/ffmpeg` (auto-detects multi-threaded WASM when `crossOriginIsolated` is available and falls back seamlessly to single-threaded execution when unsupported, such as on Safari/iOS). Includes an interactive **Trim Timeline Scrubber** with live frame seeking and split-boundary markers, `30s` / `60s` / `Full` export modes, target sizes up to `30 MB`, and real-time CSS filter preview.
-- **Symmetric Center-Origin Image Controls:** Every visual adjustment across Photo (`Sharpness`, `Clarity`, `Temperature 3500K–9500K`, `Saturation`, `Contrast`, `Brightness`) and Video (`Sharpness`, `Saturation`, `Contrast`, `Brightness`) aligns its neutral tick cleanly down the center line with bipolar fill feedback. Click any value or double-click any slider to reset to neutral.
+- **Browser Photo Engine:** Runs locally in `<150 ms` using `ImageBitmap` and sRGB Canvas with progressive downscaling, luminance-only edge-adaptive sharpening, midtone clarity, symmetric Kelvin temperature (`3500K–9500K`, neutral `6500K`), Rotate 90° / Flip H, live `9:16` / `16:9` **Crop Position**, Undo/Redo (`Ctrl+Z`), interactive **Split / Result / Original** preview with 2-finger pinch-to-zoom, edge scroll-chaining, `Ctrl+V` clipboard paste, in-memory file buffering, and smart target-size export (`JPEG` / `WebP` for `600 KB`, `1.5 MB`, or `3 MB`).
+- **Browser Video Engine:** Runs locally via `@ffmpeg/ffmpeg` with automatic multi-threaded / single-threaded WASM detection, session binary caching, and periodic worker heap recycling for long clips. Includes a frame-by-frame **Filmstrip Timeline** with an adaptive timecode ruler, split-boundary markers, `Set in` (`I`) / `Set out` (`O`) / `Loop` / frame stepping, live `9:16` / `16:9` crop position and CSS filter preview, `30s` / `60s` / `Full` modes, optional audio mute, and target sizes up to `30 MB`.
+- **Fullscreen Media Lightbox (`F`):** Native top-layer viewer for both photos and videos with aspect-preserving edge-to-edge framing, theme-aware frosted blur backdrop, auto-hiding floating dock (`3s`), and automatic landscape orientation lock on mobile for landscape media.
+- **Symmetric Center-Origin Controls:** Visual adjustments across Photo (`Sharpness`, `Clarity`, `Temperature`, `Saturation`, `Contrast`, `Brightness`) and Video (`Sharpness`, `Saturation`, `Contrast`, `Brightness`) share a unified `-100` to `+100` scale centered on neutral `0` (`6500K` for temperature). Click any value or double-click any slider to reset.
 - **WhatsApp Delivery Backend (Optional):** Serverless Next.js API routes on Vercel using direct client uploads to Vercel Blob and the official Meta WhatsApp Cloud API webhook so processed photos (`<= 5 MB`) and video clips (`<= 16 MB`) can be delivered to chat and forwarded straight to **My Status** without mobile re-encoding.
 - **Privacy & Automated Cleanup:** Local download and native sharing never leave the browser. Single-use delivery job manifests are deleted immediately upon claim, and temporary files uploaded for WhatsApp chat delivery are purged hourly via a private Vercel Schedule (maximum retention: 1 hour).
 

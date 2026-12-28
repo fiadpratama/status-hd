@@ -3,7 +3,7 @@ export const BRAND = {
   wordmarkPrimary: "Status",
   wordmarkAccent: "HD",
   slug: "status-hd",
-  liveUrl: "https://statushd.vercel.app",
+  liveUrl: "https://getstatushd.vercel.app",
   repoUrl: "https://github.com/fiadpratama/status-hd",
   githubProfileUrl: "https://github.com/fiadpratama",
   githubHandle: "@fiadpratama",
