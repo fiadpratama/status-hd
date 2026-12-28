@@ -5,10 +5,13 @@ import {
   getPhotoPresetDefaults,
   isPhotoAdvancedCustomized,
   PHOTO_MAX_WHATSAPP_BYTES,
+  PHOTO_TEMP_MAX,
+  PHOTO_TEMP_MIN,
+  PHOTO_TEMP_NEUTRAL,
 } from "../photo";
 
-describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () => {
-  it("computes bounding dimensions without upscaling and crops portrait/landscape accurately", () => {
+describe("photo geometry, Kelvin temperature, transforms, and pixel pipeline", () => {
+  it("computes bounding dimensions without upscaling and handles 90-degree rotation and portrait/landscape crops", () => {
     expect(computePhotoDimensions(4000, 3000, "auto", 1920)).toEqual({
       sourceX: 0,
       sourceY: 0,
@@ -16,6 +19,15 @@ describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () =>
       sourceHeight: 3000,
       targetWidth: 1920,
       targetHeight: 1440,
+    });
+
+    expect(computePhotoDimensions(4000, 3000, "auto", 1920, 90)).toEqual({
+      sourceX: 0,
+      sourceY: 0,
+      sourceWidth: 3000,
+      sourceHeight: 4000,
+      targetWidth: 1440,
+      targetHeight: 1920,
     });
 
     expect(computePhotoDimensions(1200, 800, "auto", 1920)).toEqual({
@@ -40,13 +52,15 @@ describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () =>
     expect(landscape.targetHeight).toBe(1080);
   });
 
-  it("exposes calibrated photo preset defaults and detects overrides", () => {
+  it("exposes symmetric Kelvin temperature defaults and detects overrides", () => {
     expect(PHOTO_MAX_WHATSAPP_BYTES).toBe(5 * 1024 * 1024);
+    expect((PHOTO_TEMP_MIN + PHOTO_TEMP_MAX) / 2).toBe(PHOTO_TEMP_NEUTRAL);
 
     const hd = getPhotoPresetDefaults("hd");
     expect(hd.maxEdge).toBe(1280);
     expect(hd.sharpness).toBe(0);
     expect(hd.clarity).toBe(0);
+    expect(hd.temperature).toBe(6500);
     expect(hd.saturation).toBe(0);
 
     const fhd = getPhotoPresetDefaults("fhd");
@@ -54,7 +68,15 @@ describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () =>
     expect(fhd.sharpness).toBe(25);
     expect(fhd.clarity).toBe(12);
     expect(isPhotoAdvancedCustomized("fhd", fhd)).toBe(false);
-    expect(isPhotoAdvancedCustomized("fhd", { ...fhd, warmth: 15 })).toBe(true);
+    expect(
+      isPhotoAdvancedCustomized("fhd", { ...fhd, temperature: 7200 })
+    ).toBe(true);
+    expect(isPhotoAdvancedCustomized("fhd", { ...fhd, rotation: 90 })).toBe(
+      true
+    );
+    expect(
+      isPhotoAdvancedCustomized("fhd", { ...fhd, flipHorizontal: true })
+    ).toBe(true);
     expect(isPhotoAdvancedCustomized("fhd", { ...fhd, format: "webp" })).toBe(
       true
     );
@@ -64,7 +86,7 @@ describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () =>
     expect(fhdPlus.targetSizeKb).toBe(3000);
   });
 
-  it("leaves pixels untouched at neutral 0 and handles tone, monochrome, warmth, and sharpness +/- cleanly", () => {
+  it("leaves pixels untouched at neutral (0 / 6500K) and shifts monochrome, Kelvin warm/cool, and sharpness cleanly", () => {
     const neutral = new Uint8ClampedArray([
       200, 100, 50, 255, 40, 120, 220, 255, 80, 80, 80, 255, 160, 140, 120, 255,
     ]);
@@ -72,10 +94,10 @@ describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () =>
     applyPhotoPixelAdjustments(copy, 2, 2, {
       sharpness: 0,
       clarity: 0,
+      temperature: PHOTO_TEMP_NEUTRAL,
       saturation: 0,
       contrast: 0,
       brightness: 0,
-      warmth: 0,
     });
     expect(Array.from(copy)).toEqual(Array.from(neutral));
 
@@ -83,10 +105,10 @@ describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () =>
     applyPhotoPixelAdjustments(mono, 1, 1, {
       sharpness: 0,
       clarity: 0,
+      temperature: PHOTO_TEMP_NEUTRAL,
       saturation: -100,
       contrast: 0,
       brightness: 0,
-      warmth: 0,
     });
     expect(mono[0]).toBe(mono[1]);
     expect(mono[1]).toBe(mono[2]);
@@ -96,13 +118,25 @@ describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () =>
     applyPhotoPixelAdjustments(warm, 1, 1, {
       sharpness: 0,
       clarity: 0,
+      temperature: 8000,
       saturation: 0,
       contrast: 0,
       brightness: 0,
-      warmth: 50,
     });
     expect(warm[0]).toBeGreaterThan(120);
     expect(warm[2]).toBeLessThan(120);
+
+    const cool = new Uint8ClampedArray([120, 120, 120, 255]);
+    applyPhotoPixelAdjustments(cool, 1, 1, {
+      sharpness: 0,
+      clarity: 0,
+      temperature: 4500,
+      saturation: 0,
+      contrast: 0,
+      brightness: 0,
+    });
+    expect(cool[0]).toBeLessThan(120);
+    expect(cool[2]).toBeGreaterThan(120);
 
     const width = 5;
     const height = 5;
@@ -122,10 +156,10 @@ describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () =>
     applyPhotoPixelAdjustments(sharpened, width, height, {
       sharpness: 60,
       clarity: 20,
+      temperature: PHOTO_TEMP_NEUTRAL,
       saturation: 0,
       contrast: 0,
       brightness: 0,
-      warmth: 0,
     });
     const leftEdgeIdx = (2 * width + 1) * 4;
     const rightEdgeIdx = (2 * width + 2) * 4;
@@ -136,10 +170,10 @@ describe("photo geometry, presets, and unified -100..+100 pixel pipeline", () =>
     applyPhotoPixelAdjustments(softened, width, height, {
       sharpness: -60,
       clarity: 0,
+      temperature: PHOTO_TEMP_NEUTRAL,
       saturation: 0,
       contrast: 0,
       brightness: 0,
-      warmth: 0,
     });
     expect(softened[leftEdgeIdx]).toBeGreaterThan(60);
     expect(softened[rightEdgeIdx]).toBeLessThan(180);

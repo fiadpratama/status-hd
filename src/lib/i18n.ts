@@ -30,10 +30,24 @@ export interface Dictionary {
   closeFile: string;
   mediaPhotoLabel: string;
   mediaVideoLabel: string;
+  stageSplit: string;
   stageOriginal: string;
   stageResult: string;
   beforeLabel: string;
   afterLabel: string;
+  rotateLabel: string;
+  flipLabel: string;
+  undoLabel: string;
+  redoLabel: string;
+  zoomFitLabel: string;
+  zoomInLabel: string;
+  zoomOutLabel: string;
+  resetViewLabel: string;
+  fullscreenEnterLabel: string;
+  fullscreenExitLabel: string;
+  playLabel: string;
+  pauseLabel: string;
+  timelineTrimHint: string;
   clipsUnit: string;
   presetHeading: string;
   presets: Record<PresetId, { label: string; description: string }>;
@@ -64,8 +78,9 @@ export interface Dictionary {
   advancedSaturation: string;
   advancedContrast: string;
   advancedBrightness: string;
-  advancedWarmth: string;
+  advancedTemperature: string;
   sliderResetHint: string;
+  sliderTempResetHint: string;
   advancedFrameRate: string;
   frameRateLabels: Record<FrameRateMode, string>;
   advancedDenoise: string;
@@ -148,10 +163,24 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     closeFile: "Close file",
     mediaPhotoLabel: "Photo",
     mediaVideoLabel: "Video",
+    stageSplit: "Split",
     stageOriginal: "Original",
     stageResult: "Result",
     beforeLabel: "Before",
     afterLabel: "After",
+    rotateLabel: "Rotate 90°",
+    flipLabel: "Flip horizontal",
+    undoLabel: "Undo",
+    redoLabel: "Redo",
+    zoomFitLabel: "Fit",
+    zoomInLabel: "Zoom in",
+    zoomOutLabel: "Zoom out",
+    resetViewLabel: "Reset view",
+    fullscreenEnterLabel: "Expand preview",
+    fullscreenExitLabel: "Exit fullscreen",
+    playLabel: "Play",
+    pauseLabel: "Pause",
+    timelineTrimHint: "Drag handles to trim clip range",
     clipsUnit: "clip(s)",
     presetHeading: "Quality",
     presets: {
@@ -221,8 +250,9 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     advancedSaturation: "Saturation",
     advancedContrast: "Contrast",
     advancedBrightness: "Brightness",
-    advancedWarmth: "Warmth",
+    advancedTemperature: "Temperature",
     sliderResetHint: "Click value or double-click slider to reset to 0",
+    sliderTempResetHint: "Click value or double-click slider to reset to 6500K",
     advancedFrameRate: "Frame rate",
     frameRateLabels: {
       "30": "30 fps",
@@ -339,10 +369,24 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     closeFile: "Tutup file",
     mediaPhotoLabel: "Foto",
     mediaVideoLabel: "Video",
+    stageSplit: "Banding",
     stageOriginal: "Asli",
     stageResult: "Hasil",
     beforeLabel: "Sebelum",
     afterLabel: "Sesudah",
+    rotateLabel: "Putar 90°",
+    flipLabel: "Balik horizontal",
+    undoLabel: "Urungkan",
+    redoLabel: "Ulangi",
+    zoomFitLabel: "Pas",
+    zoomInLabel: "Perbesar",
+    zoomOutLabel: "Perkecil",
+    resetViewLabel: "Reset tampilan",
+    fullscreenEnterLabel: "Layar penuh",
+    fullscreenExitLabel: "Keluar layar penuh",
+    playLabel: "Putar",
+    pauseLabel: "Jeda",
+    timelineTrimHint: "Geser tepi untuk memotong durasi",
     clipsUnit: "klip",
     presetHeading: "Kualitas",
     presets: {
@@ -408,12 +452,13 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     advancedGroupEncoder: "Encoder",
     advancedGroupOutput: "Output",
     advancedSharpness: "Ketajaman",
-    advancedClarity: "Clarity",
+    advancedClarity: "Kejernihan",
     advancedSaturation: "Saturasi",
     advancedContrast: "Kontras",
     advancedBrightness: "Kecerahan",
-    advancedWarmth: "Kehangatan",
+    advancedTemperature: "Suhu",
     sliderResetHint: "Klik angka atau klik ganda slider untuk reset ke 0",
+    sliderTempResetHint: "Klik angka atau klik ganda slider untuk reset ke 6500K",
     advancedFrameRate: "Frame rate",
     frameRateLabels: {
       "30": "30 fps",

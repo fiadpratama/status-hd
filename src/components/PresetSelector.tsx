@@ -7,13 +7,16 @@ import {
   PHOTO_FORMATS,
   PHOTO_MAX_EDGES,
   PHOTO_TARGET_SIZES_KB,
+  PHOTO_TEMP_MAX,
+  PHOTO_TEMP_MIN,
+  PHOTO_TEMP_NEUTRAL,
+  PHOTO_TEMP_STEP,
   type PhotoAdvancedSettings,
 } from "@/lib/photo";
 import {
   AUDIO_BITRATE_OPTIONS,
   DENOISE_LEVELS,
   ENCODER_SPEEDS,
-  formatDuration,
   FRAME_RATE_MODES,
   isAdvancedCustomized,
   ORIENTATION_MODES,
@@ -38,13 +41,9 @@ interface BaseInspectorProps {
 interface VideoInspectorProps extends BaseInspectorProps {
   mediaKind: "video";
   splitDuration: SplitDuration;
-  videoDuration: number;
-  trimStartSec: number;
-  trimEndSec: number;
   advanced: AdvancedSettings;
   show60sHint: boolean;
   onSplitChange: (split: SplitDuration) => void;
-  onTrimChange: (startSec: number, endSec: number) => void;
   onAdvancedChange: (next: AdvancedSettings) => void;
 }
 
@@ -60,58 +59,160 @@ function formatSignedValue(value: number): string {
   return value > 0 ? `+${value}` : `${value}`;
 }
 
-interface CenterSliderRowProps {
+interface BipolarSliderRowProps {
   id: string;
   label: string;
   value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  neutral?: number;
+  trackTone?: "neutral" | "temperature";
+  formatValue?: (value: number) => string;
   disabled: boolean;
   resetTitle: string;
   onChange: (value: number) => void;
 }
 
-function CenterSliderRow({
+function BipolarSliderRow({
   id,
   label,
   value,
+  min = -100,
+  max = 100,
+  step = 1,
+  neutral = 0,
+  trackTone = "neutral",
+  formatValue = formatSignedValue,
   disabled,
   resetTitle,
   onChange,
-}: CenterSliderRowProps) {
+}: BipolarSliderRowProps) {
+  const span = Math.max(1, max - min);
+  const pct = Math.max(0, Math.min(100, ((value - min) / span) * 100));
+  const neutralPct = Math.max(
+    0,
+    Math.min(100, ((neutral - min) / span) * 100)
+  );
+  const isNeutral = value === neutral;
+  const fillLeft = Math.min(pct, neutralPct);
+  const fillWidth = Math.abs(pct - neutralPct);
+  const display = formatValue(value);
+
   return (
-    <div className="space-y-1">
+    <div className="space-y-0.5">
       <div className="flex items-center justify-between text-xs">
         <label htmlFor={id} className="text-(--ink-secondary)">
           {label}
         </label>
         <button
           type="button"
-          disabled={disabled || value === 0}
-          title={resetTitle}
-          onClick={() => onChange(0)}
-          className={`font-mono-tech text-[0.72rem] font-medium ${
-            value === 0
+          disabled={disabled || isNeutral}
+          title={isNeutral ? undefined : resetTitle}
+          onClick={() => onChange(neutral)}
+          className={`font-mono-tech rounded-sm px-1.5 py-0.5 text-[0.72rem] font-medium transition-colors ${
+            isNeutral
               ? "text-(--ink-muted)"
-              : "cursor-pointer text-(--ink-primary) underline decoration-dotted underline-offset-4"
+              : "cursor-pointer text-(--ink-primary) hover:bg-(--surface-recessed) hover:text-(--accent)"
           }`}
         >
-          {formatSignedValue(value)}
+          {display}
         </button>
       </div>
       <div className="range-wrap">
+        <span
+          aria-hidden="true"
+          className={`range-track-bg ${
+            trackTone === "temperature" ? "range-track-temperature" : ""
+          }`}
+        />
+        {!isNeutral ? (
+          <span
+            aria-hidden="true"
+            className="range-active-fill"
+            style={{
+              left: `${fillLeft}%`,
+              width: `${fillWidth}%`,
+            }}
+          />
+        ) : null}
         <span aria-hidden="true" className="range-center-tick" />
         <input
           id={id}
           type="range"
-          min={-100}
-          max={100}
-          step={1}
+          min={min}
+          max={max}
+          step={step}
           disabled={disabled}
           value={value}
+          aria-valuetext={display}
+          data-neutral={isNeutral ? "true" : "false"}
           onDoubleClick={() => {
             if (!disabled) {
-              onChange(0);
+              onChange(neutral);
             }
           }}
+          onChange={(event) => onChange(Number(event.target.value))}
+          className="hd-range"
+        />
+      </div>
+    </div>
+  );
+}
+
+interface LinearSliderRowProps {
+  id: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  suffix?: string;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}
+
+function LinearSliderRow({
+  id,
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  suffix = "",
+  disabled,
+  onChange,
+}: LinearSliderRowProps) {
+  const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+  const display = `${value}${suffix}`;
+
+  return (
+    <div className="space-y-0.5">
+      <div className="flex items-center justify-between text-xs">
+        <label htmlFor={id} className="text-(--ink-secondary)">
+          {label}
+        </label>
+        <span className="font-mono-tech px-1.5 py-0.5 text-[0.72rem] font-medium text-(--ink-primary)">
+          {display}
+        </span>
+      </div>
+      <div className="range-wrap">
+        <span aria-hidden="true" className="range-track-bg" />
+        <span
+          aria-hidden="true"
+          className="range-active-fill"
+          style={{ left: "0%", width: `${pct}%` }}
+        />
+        <input
+          id={id}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          disabled={disabled}
+          value={value}
+          aria-valuetext={display}
+          data-neutral="false"
           onChange={(event) => onChange(Number(event.target.value))}
           className="hd-range"
         />
@@ -162,7 +263,7 @@ export function PresetSelector(props: PresetSelectorProps) {
               type="button"
               disabled={disabled}
               onClick={onAdvancedReset}
-              className="inline-flex items-center gap-1 text-[0.7rem] font-medium text-(--accent) hover:underline underline-offset-4 disabled:opacity-50"
+              className="inline-flex items-center gap-1 text-[0.7rem] font-medium text-(--accent) hover:opacity-80 disabled:opacity-50"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
               <span>{t.advancedReset}</span>
@@ -354,100 +455,14 @@ export function PresetSelector(props: PresetSelectorProps) {
         )}
       </div>
 
-      {mediaKind === "video" && props.videoDuration > 1 ? (
-        <div className="space-y-2.5 px-5 py-4">
-          <div className="flex items-center justify-between">
-            <span className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
-              {t.trimHeading}
-            </span>
-            <div className="flex items-center gap-2">
-              <span className="font-mono-tech text-[0.72rem] text-(--ink-secondary)">
-                {formatDuration(props.trimStartSec)} –{" "}
-                {formatDuration(props.trimEndSec)}
-              </span>
-              {props.trimStartSec > 0.05 ||
-              props.trimEndSec < props.videoDuration - 0.05 ? (
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => props.onTrimChange(0, props.videoDuration)}
-                  className="text-[0.7rem] font-medium text-(--accent) hover:underline underline-offset-4 disabled:opacity-50"
-                >
-                  {t.trimReset}
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[0.7rem] text-(--ink-secondary)">
-                <label htmlFor="trim-start">{t.trimStartLabel}</label>
-                <span className="font-mono-tech text-(--ink-primary)">
-                  {formatDuration(props.trimStartSec)}
-                </span>
-              </div>
-              <input
-                id="trim-start"
-                type="range"
-                min={0}
-                max={Math.max(0, Number((props.trimEndSec - 0.5).toFixed(1)))}
-                step={0.5}
-                disabled={disabled}
-                value={props.trimStartSec}
-                onChange={(event) => {
-                  const nextStart = Number(event.target.value);
-                  props.onTrimChange(
-                    Math.min(nextStart, props.trimEndSec - 0.5),
-                    props.trimEndSec
-                  );
-                }}
-                className="hd-range"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[0.7rem] text-(--ink-secondary)">
-                <label htmlFor="trim-end">{t.trimEndLabel}</label>
-                <span className="font-mono-tech text-(--ink-primary)">
-                  {formatDuration(props.trimEndSec)}
-                </span>
-              </div>
-              <input
-                id="trim-end"
-                type="range"
-                min={Number((props.trimStartSec + 0.5).toFixed(1))}
-                max={Number(props.videoDuration.toFixed(1))}
-                step={0.5}
-                disabled={disabled}
-                value={props.trimEndSec}
-                onChange={(event) => {
-                  const nextEnd = Number(event.target.value);
-                  props.onTrimChange(
-                    props.trimStartSec,
-                    Math.max(nextEnd, props.trimStartSec + 0.5)
-                  );
-                }}
-                className="hd-range"
-              />
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {mediaKind === "photo" ? (
         <>
-          <div className="space-y-3 px-5 py-4">
-            <div className="flex items-center justify-between">
-              <p className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
-                {t.advancedGroupImage}
-              </p>
-              <span className="font-mono-tech text-[0.65rem] text-(--ink-muted)">
-                -100 · 0 · +100
-              </span>
-            </div>
+          <div className="space-y-2.5 px-5 py-4">
+            <p className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
+              {t.advancedGroupImage}
+            </p>
 
-            <CenterSliderRow
+            <BipolarSliderRow
               id="photo-sharpness"
               label={t.advancedSharpness}
               value={props.photoAdvanced.sharpness}
@@ -460,7 +475,7 @@ export function PresetSelector(props: PresetSelectorProps) {
                 })
               }
             />
-            <CenterSliderRow
+            <BipolarSliderRow
               id="photo-clarity"
               label={t.advancedClarity}
               value={props.photoAdvanced.clarity}
@@ -473,7 +488,26 @@ export function PresetSelector(props: PresetSelectorProps) {
                 })
               }
             />
-            <CenterSliderRow
+            <BipolarSliderRow
+              id="photo-temperature"
+              label={t.advancedTemperature}
+              value={props.photoAdvanced.temperature}
+              min={PHOTO_TEMP_MIN}
+              max={PHOTO_TEMP_MAX}
+              step={PHOTO_TEMP_STEP}
+              neutral={PHOTO_TEMP_NEUTRAL}
+              trackTone="temperature"
+              formatValue={(val) => `${val}K`}
+              disabled={disabled}
+              resetTitle={t.sliderTempResetHint}
+              onChange={(temperature) =>
+                props.onPhotoAdvancedChange({
+                  ...props.photoAdvanced,
+                  temperature,
+                })
+              }
+            />
+            <BipolarSliderRow
               id="photo-saturation"
               label={t.advancedSaturation}
               value={props.photoAdvanced.saturation}
@@ -486,7 +520,7 @@ export function PresetSelector(props: PresetSelectorProps) {
                 })
               }
             />
-            <CenterSliderRow
+            <BipolarSliderRow
               id="photo-contrast"
               label={t.advancedContrast}
               value={props.photoAdvanced.contrast}
@@ -499,7 +533,7 @@ export function PresetSelector(props: PresetSelectorProps) {
                 })
               }
             />
-            <CenterSliderRow
+            <BipolarSliderRow
               id="photo-brightness"
               label={t.advancedBrightness}
               value={props.photoAdvanced.brightness}
@@ -509,19 +543,6 @@ export function PresetSelector(props: PresetSelectorProps) {
                 props.onPhotoAdvancedChange({
                   ...props.photoAdvanced,
                   brightness,
-                })
-              }
-            />
-            <CenterSliderRow
-              id="photo-warmth"
-              label={t.advancedWarmth}
-              value={props.photoAdvanced.warmth}
-              disabled={disabled}
-              resetTitle={t.sliderResetHint}
-              onChange={(warmth) =>
-                props.onPhotoAdvancedChange({
-                  ...props.photoAdvanced,
-                  warmth,
                 })
               }
             />
@@ -544,35 +565,21 @@ export function PresetSelector(props: PresetSelectorProps) {
             </summary>
 
             <div className="reveal-soft mt-3.5 space-y-3.5 border-t border-(--border-hairline) pt-3.5">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <label
-                    htmlFor="photo-quality"
-                    className="text-(--ink-secondary)"
-                  >
-                    {t.photoQualityLabel}
-                  </label>
-                  <span className="font-mono-tech text-[0.72rem] font-medium text-(--ink-primary)">
-                    {props.photoAdvanced.quality}%
-                  </span>
-                </div>
-                <input
-                  id="photo-quality"
-                  type="range"
-                  min={60}
-                  max={98}
-                  step={1}
-                  disabled={disabled}
-                  value={props.photoAdvanced.quality}
-                  onChange={(event) =>
-                    props.onPhotoAdvancedChange({
-                      ...props.photoAdvanced,
-                      quality: Number(event.target.value),
-                    })
-                  }
-                  className="hd-range"
-                />
-              </div>
+              <LinearSliderRow
+                id="photo-quality"
+                label={t.photoQualityLabel}
+                value={props.photoAdvanced.quality}
+                min={60}
+                max={98}
+                suffix="%"
+                disabled={disabled}
+                onChange={(quality) =>
+                  props.onPhotoAdvancedChange({
+                    ...props.photoAdvanced,
+                    quality,
+                  })
+                }
+              />
 
               <fieldset disabled={disabled} className="space-y-1.5">
                 <legend className="text-xs text-(--ink-secondary)">
@@ -682,17 +689,12 @@ export function PresetSelector(props: PresetSelectorProps) {
           </summary>
 
           <div className="reveal-soft mt-3.5 space-y-4 border-t border-(--border-hairline) pt-3.5">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
-                  {t.advancedGroupImage}
-                </p>
-                <span className="font-mono-tech text-[0.65rem] text-(--ink-muted)">
-                  -100 · 0 · +100
-                </span>
-              </div>
+            <div className="space-y-2.5">
+              <p className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
+                {t.advancedGroupImage}
+              </p>
 
-              <CenterSliderRow
+              <BipolarSliderRow
                 id="adv-sharpness"
                 label={t.advancedSharpness}
                 value={props.advanced.sharpness}
@@ -702,7 +704,7 @@ export function PresetSelector(props: PresetSelectorProps) {
                   props.onAdvancedChange({ ...props.advanced, sharpness })
                 }
               />
-              <CenterSliderRow
+              <BipolarSliderRow
                 id="adv-saturation"
                 label={t.advancedSaturation}
                 value={props.advanced.saturation}
@@ -712,7 +714,7 @@ export function PresetSelector(props: PresetSelectorProps) {
                   props.onAdvancedChange({ ...props.advanced, saturation })
                 }
               />
-              <CenterSliderRow
+              <BipolarSliderRow
                 id="adv-contrast"
                 label={t.advancedContrast}
                 value={props.advanced.contrast}
@@ -722,7 +724,7 @@ export function PresetSelector(props: PresetSelectorProps) {
                   props.onAdvancedChange({ ...props.advanced, contrast })
                 }
               />
-              <CenterSliderRow
+              <BipolarSliderRow
                 id="adv-brightness"
                 label={t.advancedBrightness}
                 value={props.advanced.brightness}
@@ -733,7 +735,7 @@ export function PresetSelector(props: PresetSelectorProps) {
                 }
               />
 
-              <fieldset disabled={disabled} className="space-y-1.5">
+              <fieldset disabled={disabled} className="space-y-1.5 pt-1">
                 <legend className="text-xs text-(--ink-secondary)">
                   {t.advancedDenoise}
                 </legend>

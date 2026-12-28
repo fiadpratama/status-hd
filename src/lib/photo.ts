@@ -4,6 +4,12 @@ import type { OrientationMode, PresetId } from "./presets";
 export type PhotoFormat = "jpeg" | "webp";
 export type PhotoMaxEdge = 1280 | 1920 | 2048;
 export type PhotoTargetSizeKb = 600 | 1500 | 3000;
+export type PhotoRotation = 0 | 90 | 180 | 270;
+
+export const PHOTO_TEMP_MIN = 3500;
+export const PHOTO_TEMP_NEUTRAL = 6500;
+export const PHOTO_TEMP_MAX = 9500;
+export const PHOTO_TEMP_STEP = 100;
 
 export interface PhotoMetadata {
   name: string;
@@ -16,10 +22,12 @@ export interface PhotoMetadata {
 export interface PhotoAdvancedSettings {
   sharpness: number;
   clarity: number;
+  temperature: number;
   saturation: number;
   contrast: number;
   brightness: number;
-  warmth: number;
+  rotation: PhotoRotation;
+  flipHorizontal: boolean;
   maxEdge: PhotoMaxEdge;
   format: PhotoFormat;
   quality: number;
@@ -40,6 +48,7 @@ export interface EncodedPhoto {
   mimeType: "image/jpeg" | "image/webp";
   blob: Blob;
   objectUrl: string;
+  transformedBeforeUrl?: string;
   width: number;
   height: number;
   sizeBytes: number;
@@ -63,10 +72,12 @@ const PHOTO_PRESET_DEFAULTS: Record<PresetId, PhotoAdvancedSettings> = {
   hd: {
     sharpness: 0,
     clarity: 0,
+    temperature: PHOTO_TEMP_NEUTRAL,
     saturation: 0,
     contrast: 0,
     brightness: 0,
-    warmth: 0,
+    rotation: 0,
+    flipHorizontal: false,
     maxEdge: 1280,
     format: "jpeg",
     quality: 88,
@@ -75,10 +86,12 @@ const PHOTO_PRESET_DEFAULTS: Record<PresetId, PhotoAdvancedSettings> = {
   fhd: {
     sharpness: 25,
     clarity: 12,
+    temperature: PHOTO_TEMP_NEUTRAL,
     saturation: 10,
     contrast: 10,
     brightness: 0,
-    warmth: 0,
+    rotation: 0,
+    flipHorizontal: false,
     maxEdge: 1920,
     format: "jpeg",
     quality: 92,
@@ -87,10 +100,12 @@ const PHOTO_PRESET_DEFAULTS: Record<PresetId, PhotoAdvancedSettings> = {
   "fhd-plus": {
     sharpness: 38,
     clarity: 22,
+    temperature: PHOTO_TEMP_NEUTRAL,
     saturation: 13,
     contrast: 13,
     brightness: 0,
-    warmth: 0,
+    rotation: 0,
+    flipHorizontal: false,
     maxEdge: 2048,
     format: "jpeg",
     quality: 95,
@@ -124,10 +139,12 @@ export function isPhotoAdvancedCustomized(
   return (
     settings.sharpness !== base.sharpness ||
     settings.clarity !== base.clarity ||
+    settings.temperature !== base.temperature ||
     settings.saturation !== base.saturation ||
     settings.contrast !== base.contrast ||
     settings.brightness !== base.brightness ||
-    settings.warmth !== base.warmth ||
+    settings.rotation !== base.rotation ||
+    settings.flipHorizontal !== base.flipHorizontal ||
     settings.maxEdge !== base.maxEdge ||
     settings.format !== base.format ||
     settings.quality !== base.quality ||
@@ -139,10 +156,12 @@ export function computePhotoDimensions(
   width: number,
   height: number,
   orientation: OrientationMode = "auto",
-  maxEdge: PhotoMaxEdge = 1920
+  maxEdge: PhotoMaxEdge = 1920,
+  rotation: PhotoRotation = 0
 ): PhotoGeometry {
-  const srcW = Math.max(2, Math.round(width));
-  const srcH = Math.max(2, Math.round(height));
+  const rotated = rotation === 90 || rotation === 270;
+  const srcW = Math.max(2, Math.round(rotated ? height : width));
+  const srcH = Math.max(2, Math.round(rotated ? width : height));
 
   let cropX = 0;
   let cropY = 0;
@@ -242,25 +261,36 @@ export function applyPhotoPixelAdjustments(
   height: number,
   settings: Pick<
     PhotoAdvancedSettings,
-    "sharpness" | "clarity" | "saturation" | "contrast" | "brightness" | "warmth"
+    | "sharpness"
+    | "clarity"
+    | "temperature"
+    | "saturation"
+    | "contrast"
+    | "brightness"
   >
 ): void {
   const sharpness = clamp(settings.sharpness, -100, 100);
   const clarity = clamp(settings.clarity, -100, 100);
+  const temperature = clamp(
+    settings.temperature,
+    PHOTO_TEMP_MIN,
+    PHOTO_TEMP_MAX
+  );
+  const tempDelta =
+    (temperature - PHOTO_TEMP_NEUTRAL) / (PHOTO_TEMP_MAX - PHOTO_TEMP_NEUTRAL);
   const saturation = clamp(settings.saturation, -100, 100);
   const contrast = clamp(settings.contrast, -100, 100);
   const brightness = clamp(settings.brightness, -100, 100);
-  const warmth = clamp(settings.warmth, -100, 100);
 
   const hasTone =
-    saturation !== 0 || contrast !== 0 || brightness !== 0 || warmth !== 0;
+    saturation !== 0 || contrast !== 0 || brightness !== 0 || tempDelta !== 0;
 
   if (hasTone) {
     const contrastFactor = 1 + (contrast / 100) * 0.3;
     const brightOffset = (brightness / 100) * 51;
     const satFactor =
       saturation < 0 ? 1 + saturation / 100 : 1 + (saturation / 100) * 0.6;
-    const warmthShift = (warmth / 100) * 22;
+    const tempShift = tempDelta * 26;
 
     for (let i = 0; i < data.length; i += 4) {
       let r = data[i];
@@ -279,9 +309,10 @@ export function applyPhotoPixelAdjustments(
         b = (b - 128) * contrastFactor + 128;
       }
 
-      if (warmth !== 0) {
-        r += warmthShift;
-        b -= warmthShift;
+      if (tempDelta !== 0) {
+        r += tempShift;
+        g += tempShift * 0.1;
+        b -= tempShift;
       }
 
       if (saturation !== 0) {
@@ -375,8 +406,32 @@ function canvasToBlob(
   });
 }
 
+function createTransformedSource(
+  bitmap: ImageBitmap,
+  rotation: PhotoRotation,
+  flipHorizontal: boolean
+): HTMLCanvasElement {
+  const swapped = rotation === 90 || rotation === 270;
+  const canvas = document.createElement("canvas");
+  canvas.width = swapped ? bitmap.height : bitmap.width;
+  canvas.height = swapped ? bitmap.width : bitmap.height;
+  const ctx = canvas.getContext("2d", { colorSpace: "srgb" });
+  if (!ctx) {
+    throw new Error("CANVAS_CONTEXT_UNAVAILABLE");
+  }
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  if (rotation !== 0) {
+    ctx.rotate((rotation * Math.PI) / 180);
+  }
+  if (flipHorizontal) {
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+  return canvas;
+}
+
 function drawProgressive(
-  source: ImageBitmap,
+  source: ImageBitmap | HTMLCanvasElement,
   geometry: PhotoGeometry,
   fillOpaqueBackground: boolean
 ): HTMLCanvasElement {
@@ -469,17 +524,34 @@ export async function optimizePhotoForWhatsApp(options: {
   const bitmap = await createImageBitmap(options.file);
 
   try {
+    const hasTransform = settings.rotation !== 0 || settings.flipHorizontal;
+    const drawableSource: ImageBitmap | HTMLCanvasElement = hasTransform
+      ? createTransformedSource(
+          bitmap,
+          settings.rotation,
+          settings.flipHorizontal
+        )
+      : bitmap;
+
     const geometry = computePhotoDimensions(
       bitmap.width,
       bitmap.height,
       options.orientation,
-      settings.maxEdge
+      settings.maxEdge,
+      settings.rotation
     );
     const canvas = drawProgressive(
-      bitmap,
+      drawableSource,
       geometry,
       settings.format === "jpeg"
     );
+
+    let transformedBeforeUrl: string | undefined;
+    if (hasTransform) {
+      const beforeBlob = await canvasToBlob(canvas, "image/jpeg", 0.94);
+      transformedBeforeUrl = URL.createObjectURL(beforeBlob);
+    }
+
     const ctx = canvas.getContext("2d", { colorSpace: "srgb" });
     if (!ctx) {
       throw new Error("CANVAS_CONTEXT_UNAVAILABLE");
@@ -547,6 +619,7 @@ export async function optimizePhotoForWhatsApp(options: {
       mimeType,
       blob,
       objectUrl: URL.createObjectURL(blob),
+      transformedBeforeUrl,
       width: geometry.targetWidth,
       height: geometry.targetHeight,
       sizeBytes: blob.size,
