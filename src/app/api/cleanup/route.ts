@@ -1,5 +1,5 @@
 import { handleSchedule } from "@vercel/schedules";
-import { purgeExpiredBlobs } from "@/lib/jobs";
+import { purgeExpiredBlobs } from "@/lib/server/jobs";
 
 export const maxDuration = 60;
 

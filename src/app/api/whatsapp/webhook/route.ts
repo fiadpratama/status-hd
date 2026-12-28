@@ -1,16 +1,17 @@
 import { after } from "next/server";
 import { del } from "@vercel/blob";
-import { extractJobCode, loadDeliveryJob } from "@/lib/jobs";
-import { checkRateLimit } from "@/lib/rateLimit";
+import { extractJobCode, loadDeliveryJob } from "@/lib/server/jobs";
+import { checkRateLimit } from "@/lib/server/rateLimit";
 import {
   maskPhoneNumber,
   parseIncomingMessages,
+  sendWhatsAppImage,
   sendWhatsAppText,
   sendWhatsAppVideo,
   verifyWebhookToken,
   verifyWhatsAppSignature,
   type IncomingWhatsAppMessage,
-} from "@/lib/whatsapp";
+} from "@/lib/server/whatsapp";
 
 export const maxDuration = 60;
 
@@ -60,7 +61,7 @@ async function processIncomingMessages(
       if (helpGate.allowed) {
         await sendWhatsAppText(
           message.from,
-          "Send your HD-XXXXXXXX code from Status HD to receive your video clips."
+          "Send your HD-XXXXXXXX code from Status HD to receive your HD photo or video."
         ).catch(() => {});
       }
       continue;
@@ -71,7 +72,7 @@ async function processIncomingMessages(
       if (!record) {
         await sendWhatsAppText(
           message.from,
-          `Code ${code} was not found or has expired. Please optimize your video again.`
+          `Code ${code} was not found or has expired. Please optimize your media again.`
         );
         continue;
       }
@@ -88,11 +89,19 @@ async function processIncomingMessages(
             ? `Part ${i + 1}/${total} — Forward to My Status`
             : "Forward to My Status";
 
-        await sendWhatsAppVideo({
-          to: message.from,
-          videoUrl: clip.url,
-          caption,
-        });
+        if (clip.mediaType === "image") {
+          await sendWhatsAppImage({
+            to: message.from,
+            imageUrl: clip.url,
+            caption,
+          });
+        } else {
+          await sendWhatsAppVideo({
+            to: message.from,
+            videoUrl: clip.url,
+            caption,
+          });
+        }
 
         if (i < total - 1) {
           await waitMs(MULTI_CLIP_DELAY_MS);
@@ -102,7 +111,7 @@ async function processIncomingMessages(
       console.error(`Webhook delivery failed for ${maskedSender}`, error);
       await sendWhatsAppText(
         message.from,
-        "Could not deliver your video clip. Please try again or download it directly from Status HD."
+        "Could not deliver your media. Please try again or download it directly from Status HD."
       ).catch(() => {});
     }
   }

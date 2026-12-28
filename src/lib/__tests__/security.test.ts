@@ -4,8 +4,8 @@ import {
   getClientIp,
   isSameOriginRequest,
   resetRateLimitStore,
-} from "../rateLimit";
-import { verifyWebhookToken } from "../whatsapp";
+} from "../server/rateLimit";
+import { verifyWebhookToken } from "../server/whatsapp";
 
 describe("rate limiting and origin security", () => {
   beforeEach(() => {

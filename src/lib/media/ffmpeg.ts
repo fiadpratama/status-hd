@@ -1,5 +1,6 @@
 import { FFmpeg, type FFFSType } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
+import { BRAND } from "../brand";
 import {
   buildAudioArgs,
   buildFfmpegArgs,
@@ -37,16 +38,27 @@ export interface EncodeProgress {
   overallProgress: number;
 }
 
+interface CachedCoreBlobs {
+  coreBlob: Blob;
+  wasmBlob: Blob;
+  workerBlob?: Blob;
+}
+
 const FFMPEG_CORE_ST_BASE =
   "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm";
 const FFMPEG_CORE_MT_BASE =
   "https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@0.12.10/dist/esm";
 const WORKER_SCRIPT_PATH = "/ffmpeg-worker.js";
 const CORE_INIT_TIMEOUT_MS = 20000;
+const SEGMENTS_PER_WORKER_CYCLE = 2;
+const MAX_TWO_PASS_SEGMENT_SEC = 75;
 
 let ffmpegInstance: FFmpeg | null = null;
 let loadedEngineMode: "multi-thread" | "single-thread" | null = null;
 let activeBlobUrls: string[] = [];
+const cachedCoreBlobs: Partial<
+  Record<"multi-thread" | "single-thread", CachedCoreBlobs>
+> = {};
 
 function revokeUrls(urls: string[]): void {
   for (const url of urls) {
@@ -65,12 +77,23 @@ export function supportsMultiThreadWasm(): boolean {
   );
 }
 
-async function fetchAsBlobUrl(
+function isLowMemoryDevice(): boolean {
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  if (typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4) {
+    return true;
+  }
+  return false;
+}
+
+async function fetchAsBlob(
   url: string,
   mimeType: string,
   signal?: AbortSignal,
   onProgress?: (ratio: number) => void
-): Promise<string> {
+): Promise<Blob> {
   const response = await fetch(url, { signal });
   if (!response.ok) {
     throw new Error(`FETCH_FAILED_${response.status}`);
@@ -83,7 +106,7 @@ async function fetchAsBlobUrl(
       throw new DOMException("Aborted", "AbortError");
     }
     onProgress?.(1);
-    return URL.createObjectURL(new Blob([buffer], { type: mimeType }));
+    return new Blob([buffer], { type: mimeType });
   }
 
   const reader = response.body.getReader();
@@ -112,7 +135,48 @@ async function fetchAsBlobUrl(
     reader.releaseLock();
   }
 
-  return URL.createObjectURL(new Blob(chunks, { type: mimeType }));
+  return new Blob(chunks, { type: mimeType });
+}
+
+async function getOrFetchCoreBlobs(
+  mode: "multi-thread" | "single-thread",
+  signal?: AbortSignal,
+  onDownloadProgress?: (ratio: number) => void
+): Promise<CachedCoreBlobs> {
+  const cached = cachedCoreBlobs[mode];
+  if (cached) {
+    onDownloadProgress?.(1);
+    return cached;
+  }
+
+  const baseUrl =
+    mode === "multi-thread" ? FFMPEG_CORE_MT_BASE : FFMPEG_CORE_ST_BASE;
+
+  const coreBlob = await fetchAsBlob(
+    `${baseUrl}/ffmpeg-core.js`,
+    "text/javascript",
+    signal
+  );
+
+  const workerBlob =
+    mode === "multi-thread"
+      ? await fetchAsBlob(
+          `${baseUrl}/ffmpeg-core.worker.js`,
+          "text/javascript",
+          signal
+        )
+      : undefined;
+
+  const wasmBlob = await fetchAsBlob(
+    `${baseUrl}/ffmpeg-core.wasm`,
+    "application/wasm",
+    signal,
+    onDownloadProgress
+  );
+
+  const bundle: CachedCoreBlobs = { coreBlob, wasmBlob, workerBlob };
+  cachedCoreBlobs[mode] = bundle;
+  return bundle;
 }
 
 async function loadCoreVariant(options: {
@@ -120,36 +184,26 @@ async function loadCoreVariant(options: {
   signal?: AbortSignal;
   onDownloadProgress?: (ratio: number) => void;
 }): Promise<FFmpeg> {
-  const baseUrl =
-    options.mode === "multi-thread" ? FFMPEG_CORE_MT_BASE : FFMPEG_CORE_ST_BASE;
   const createdUrls: string[] = [];
 
   try {
-    const coreURL = await fetchAsBlobUrl(
-      `${baseUrl}/ffmpeg-core.js`,
-      "text/javascript",
-      options.signal
+    const bundle = await getOrFetchCoreBlobs(
+      options.mode,
+      options.signal,
+      options.onDownloadProgress
     );
+
+    const coreURL = URL.createObjectURL(bundle.coreBlob);
     createdUrls.push(coreURL);
 
-    const workerURL =
-      options.mode === "multi-thread"
-        ? await fetchAsBlobUrl(
-            `${baseUrl}/ffmpeg-core.worker.js`,
-            "text/javascript",
-            options.signal
-          )
-        : undefined;
+    const workerURL = bundle.workerBlob
+      ? URL.createObjectURL(bundle.workerBlob)
+      : undefined;
     if (workerURL) {
       createdUrls.push(workerURL);
     }
 
-    const wasmURL = await fetchAsBlobUrl(
-      `${baseUrl}/ffmpeg-core.wasm`,
-      "application/wasm",
-      options.signal,
-      options.onDownloadProgress
-    );
+    const wasmURL = URL.createObjectURL(bundle.wasmBlob);
     createdUrls.push(wasmURL);
 
     if (options.signal?.aborted) {
@@ -188,6 +242,7 @@ async function loadCoreVariant(options: {
         },
         { signal: timeoutController.signal }
       );
+      revokeUrls(activeBlobUrls);
       activeBlobUrls = createdUrls;
       return instance;
     } catch (error) {
@@ -210,16 +265,20 @@ async function loadCoreVariant(options: {
 }
 
 function getAdaptiveEncoderThreads(
-  mode: "multi-thread" | "single-thread"
+  mode: "multi-thread" | "single-thread",
+  lowMemory: boolean
 ): number {
   if (mode === "single-thread") {
     return 1;
+  }
+  if (lowMemory) {
+    return 2;
   }
   const cores =
     typeof navigator !== "undefined" && navigator.hardwareConcurrency
       ? navigator.hardwareConcurrency
       : 4;
-  return Math.max(2, Math.min(6, Math.floor(cores * 0.6)));
+  return Math.max(2, Math.min(4, Math.floor(cores * 0.5)));
 }
 
 export async function ensureFfmpegLoaded(
@@ -350,7 +409,7 @@ function getBaseStem(fileName: string): string {
       .replace(/\.[^/.]+$/, "")
       .replace(/[^a-zA-Z0-9_-]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "wa-status"
+      .slice(0, 40) || BRAND.slug
   );
 }
 
@@ -384,6 +443,19 @@ function hasUnsupportedCodecLog(logTail: string[]): boolean {
   );
 }
 
+function isMemoryOrThreadErrorLog(logTail: string[]): boolean {
+  const joined = logTail.join(" ").toLowerCase();
+  return (
+    joined.includes("cannot allocate") ||
+    joined.includes("out of memory") ||
+    joined.includes("malloc") ||
+    joined.includes("pthread") ||
+    joined.includes("memory access") ||
+    joined.includes("cannot grow memory") ||
+    joined.includes("oom")
+  );
+}
+
 function hasNoAudioStreamLog(logTail: string[]): boolean {
   const joined = logTail.join(" ").toLowerCase();
   return (
@@ -396,10 +468,16 @@ function shouldRetrySingleThread(error: unknown): boolean {
   if (error instanceof DOMException && error.name === "AbortError") {
     return false;
   }
-  if (error instanceof Error && error.message.startsWith("UNSUPPORTED_VIDEO_CODEC")) {
+  if (
+    error instanceof Error &&
+    error.message.startsWith("UNSUPPORTED_VIDEO_CODEC")
+  ) {
     return false;
   }
-  if (error instanceof Error && error.message.startsWith("FFMPEG_DETERMINISTIC:")) {
+  if (
+    error instanceof Error &&
+    error.message.startsWith("FFMPEG_DETERMINISTIC:")
+  ) {
     return false;
   }
   return true;
@@ -519,6 +597,10 @@ async function prepareSegmentAudio(options: {
       return { audioPath: options.outputName, workerHealthy: true };
     }
 
+    if (isMemoryOrThreadErrorLog(audioLogTail)) {
+      return { workerHealthy: false };
+    }
+
     await cleanupFiles(options.ffmpeg, [options.outputName]);
 
     if (hasNoAudioStreamLog(audioLogTail)) {
@@ -536,7 +618,10 @@ async function runEncodePipeline(options: {
   splitDuration: SplitDuration;
   orientation?: OrientationMode;
   advanced: AdvancedSettings;
+  trimStartSec?: number;
+  trimEndSec?: number;
   forceSingleThread: boolean;
+  forceLowMemory: boolean;
   signal?: AbortSignal;
   onProgress?: (progress: EncodeProgress) => void;
 }): Promise<{
@@ -544,15 +629,20 @@ async function runEncodePipeline(options: {
   engineMode: "multi-thread" | "single-thread";
 }> {
   const settings = options.advanced;
-  const totalPasses: 1 | 2 = settings.passes;
+  const lowMemDevice = options.forceLowMemory || isLowMemoryDevice();
   const segmentsPlan = planSegments(
     options.metadata.duration,
     options.splitDuration,
     {
       targetSizeMb: settings.targetSizeMb,
       audioBitrateKbps: settings.audioBitrateKbps,
+      trimStartSec: options.trimStartSec,
+      trimEndSec: options.trimEndSec,
     }
   );
+
+  const initialPasses: 1 | 2 =
+    settings.passes === 2 && !lowMemDevice ? 2 : 1;
 
   options.onProgress?.({
     phase: "loading",
@@ -561,21 +651,21 @@ async function runEncodePipeline(options: {
         ? "multi-thread"
         : "single-thread",
     passNumber: 1,
-    totalPasses,
+    totalPasses: initialPasses,
     segmentIndex: 0,
     segmentTotal: segmentsPlan.length,
     segmentProgress: 0,
     overallProgress: 0,
   });
 
-  const { ffmpeg, mode } = await ensureFfmpegLoaded(
+  let loaded = await ensureFfmpegLoaded(
     options.signal,
     (ratio, activeMode) => {
       options.onProgress?.({
         phase: "loading",
         engineMode: activeMode,
         passNumber: 1,
-        totalPasses,
+        totalPasses: initialPasses,
         segmentIndex: 0,
         segmentTotal: segmentsPlan.length,
         segmentProgress: ratio,
@@ -589,12 +679,11 @@ async function runEncodePipeline(options: {
     throw new DOMException("Aborted", "AbortError");
   }
 
-  const encoderThreads = getAdaptiveEncoderThreads(mode);
   const inputExt = getExtension(options.file.name);
   const inputName = `input.${inputExt}`;
   const stem = getBaseStem(options.file.name);
-  const { inputPath, mounted } = await mountOrWriteInput(
-    ffmpeg,
+  let mountedInput = await mountOrWriteInput(
+    loaded.ffmpeg,
     options.file,
     inputName,
     options.signal
@@ -609,21 +698,51 @@ async function runEncodePipeline(options: {
         throw new DOMException("Aborted", "AbortError");
       }
 
+      if (i > 0 && i % SEGMENTS_PER_WORKER_CYCLE === 0) {
+        await cleanupInput(
+          loaded.ffmpeg,
+          mountedInput.inputPath,
+          mountedInput.mounted
+        );
+        resetFfmpegEngine();
+        loaded = await ensureFfmpegLoaded(
+          options.signal,
+          undefined,
+          options.forceSingleThread || loaded.mode === "single-thread"
+        );
+        mountedInput = await mountOrWriteInput(
+          loaded.ffmpeg,
+          options.file,
+          inputName,
+          options.signal
+        );
+      }
+
+      const { ffmpeg, mode } = loaded;
       const plan = segmentsPlan[i];
+      const longSegment = plan.durationSec > MAX_TWO_PASS_SEGMENT_SEC;
+      const segmentLowMemory = lowMemDevice || longSegment || options.file.size > 40 * 1024 * 1024;
+      const encoderThreads = getAdaptiveEncoderThreads(mode, segmentLowMemory);
+      const totalPasses: 1 | 2 =
+        settings.passes === 2 && !longSegment && !lowMemDevice ? 2 : 1;
+
       const outputName = `part_${i + 1}.mp4`;
       const audioName = `audio_${i + 1}.m4a`;
       const passLogFile = `passlog_${i + 1}`;
       const logTail: string[] = [];
 
-      const audioPrep = await prepareSegmentAudio({
-        ffmpeg,
-        inputPath,
-        inputExt,
-        outputName: audioName,
-        segment: plan,
-        audioBitrateKbps: settings.audioBitrateKbps,
-        signal: options.signal,
-      });
+      const audioPrep =
+        settings.audioBitrateKbps === 0
+          ? { workerHealthy: true }
+          : await prepareSegmentAudio({
+              ffmpeg,
+              inputPath: mountedInput.inputPath,
+              inputExt,
+              outputName: audioName,
+              segment: plan,
+              audioBitrateKbps: settings.audioBitrateKbps,
+              signal: options.signal,
+            });
       if (!audioPrep.workerHealthy) {
         workerHealthy = false;
         throw new Error("FFMPEG_WORKER_CRASH");
@@ -673,7 +792,7 @@ async function runEncodePipeline(options: {
           ffmpeg.on("progress", handlePass1Progress);
           try {
             const pass1Args = buildPass1Args({
-              inputName: inputPath,
+              inputName: mountedInput.inputPath,
               passLogFile,
               presetId: options.presetId,
               width: options.metadata.width,
@@ -682,6 +801,7 @@ async function runEncodePipeline(options: {
               orientation: options.orientation,
               advanced: settings,
               encoderThreads,
+              lowMemory: segmentLowMemory,
             });
 
             const pass1Exit = await ffmpeg.exec(pass1Args, undefined, {
@@ -694,6 +814,9 @@ async function runEncodePipeline(options: {
               throw new Error(
                 `UNSUPPORTED_VIDEO_CODEC: ${logTail.slice(-5).join(" | ")}`
               );
+            } else if (isMemoryOrThreadErrorLog(logTail)) {
+              workerHealthy = false;
+              throw new Error("FFMPEG_OOM");
             }
           } catch (error) {
             if (
@@ -748,15 +871,16 @@ async function runEncodePipeline(options: {
 
         try {
           const primaryArgs = buildFfmpegArgs({
-            inputName: inputPath,
+            inputName: mountedInput.inputPath,
             outputName,
             presetId: options.presetId,
             width: options.metadata.width,
             height: options.metadata.height,
             segment: plan,
             orientation: options.orientation,
-            advanced: settings,
+            advanced: useTwoPassNow ? settings : { ...settings, passes: 1 },
             encoderThreads,
+            lowMemory: segmentLowMemory,
             ...(audioPrep.audioPath
               ? { audioInputName: audioPrep.audioPath }
               : { disableAudio: true }),
@@ -774,6 +898,11 @@ async function runEncodePipeline(options: {
             }
             workerHealthy = false;
             throw error;
+          }
+
+          if (exitCode !== 0 && isMemoryOrThreadErrorLog(logTail)) {
+            workerHealthy = false;
+            throw new Error("FFMPEG_OOM");
           }
 
           if (exitCode !== 0 && activePassLog) {
@@ -804,7 +933,7 @@ async function runEncodePipeline(options: {
             ffmpeg.on("progress", handleFallbackProgress);
 
             const fallbackArgs = buildFfmpegArgs({
-              inputName: inputPath,
+              inputName: mountedInput.inputPath,
               outputName,
               presetId: options.presetId,
               width: options.metadata.width,
@@ -813,6 +942,7 @@ async function runEncodePipeline(options: {
               orientation: options.orientation,
               advanced: { ...settings, passes: 1 },
               encoderThreads,
+              lowMemory: true,
               ...(audioPrep.audioPath
                 ? { audioInputName: audioPrep.audioPath }
                 : { disableAudio: true }),
@@ -838,6 +968,10 @@ async function runEncodePipeline(options: {
                 `UNSUPPORTED_VIDEO_CODEC: ${logTail.slice(-5).join(" | ")}`
               );
             }
+            if (isMemoryOrThreadErrorLog(logTail)) {
+              workerHealthy = false;
+              throw new Error("FFMPEG_OOM");
+            }
             throw new Error(
               `FFMPEG_DETERMINISTIC: exit=${exitCode} ${logTail.slice(-5).join(" | ")}`
             );
@@ -850,8 +984,7 @@ async function runEncodePipeline(options: {
             throw new Error("FFMPEG_INVALID_OUTPUT");
           }
 
-          const copy = new Uint8Array(rawData.byteLength);
-          copy.set(rawData);
+          const copy = rawData.slice();
           const blob = new Blob([copy.buffer], { type: "video/mp4" });
           const partLabel = segmentsPlan.length > 1 ? `-part${i + 1}` : "";
           const fileName = `${stem}-${options.presetId}${partLabel}.mp4`;
@@ -894,11 +1027,15 @@ async function runEncodePipeline(options: {
     throw error;
   } finally {
     if (workerHealthy && !options.signal?.aborted) {
-      await cleanupInput(ffmpeg, inputPath, mounted);
+      await cleanupInput(
+        loaded.ffmpeg,
+        mountedInput.inputPath,
+        mountedInput.mounted
+      );
     }
   }
 
-  return { segments: results, engineMode: mode };
+  return { segments: results, engineMode: loaded.mode };
 }
 
 export async function encodeVideoForWhatsApp(options: {
@@ -908,6 +1045,8 @@ export async function encodeVideoForWhatsApp(options: {
   splitDuration: SplitDuration;
   orientation?: OrientationMode;
   advanced?: AdvancedSettings;
+  trimStartSec?: number;
+  trimEndSec?: number;
   signal?: AbortSignal;
   onProgress?: (progress: EncodeProgress) => void;
 }): Promise<{
@@ -924,6 +1063,7 @@ export async function encodeVideoForWhatsApp(options: {
       ...options,
       advanced: settings,
       forceSingleThread: false,
+      forceLowMemory: false,
     });
   } catch (error) {
     if (!shouldRetrySingleThread(error)) {
@@ -935,6 +1075,16 @@ export async function encodeVideoForWhatsApp(options: {
         ...options,
         advanced: settings,
         forceSingleThread: true,
+        forceLowMemory: true,
+      });
+    }
+    if (error instanceof Error && error.message === "FFMPEG_OOM") {
+      resetFfmpegEngine();
+      return await runEncodePipeline({
+        ...options,
+        advanced: { ...settings, passes: 1 },
+        forceSingleThread: true,
+        forceLowMemory: true,
       });
     }
     throw error;

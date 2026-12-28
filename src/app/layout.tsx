@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { JetBrains_Mono, Newsreader, Plus_Jakarta_Sans } from "next/font/google";
+import { BRAND } from "@/lib/brand";
 import { LOCALE_COOKIE_NAME } from "@/lib/i18n";
 import "./globals.css";
 
@@ -26,9 +27,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Status HD — WhatsApp Status Video Optimizer",
+  title: `${BRAND.name} — Photo & Video Optimizer for Status`,
   description:
-    "Encode and split videos in your browser to keep quality intact on WhatsApp Status.",
+    "Optimize and sharpen photos and videos directly in your browser so Status, Story, and Reels uploads stay crisp.",
 };
 
 export const viewport: Viewport = {

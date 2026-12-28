@@ -171,6 +171,21 @@ export async function sendWhatsAppVideo(options: {
   });
 }
 
+export async function sendWhatsAppImage(options: {
+  to: string;
+  imageUrl: string;
+  caption?: string;
+}): Promise<void> {
+  await callWhatsAppMessagesApi({
+    to: options.to,
+    type: "image",
+    image: {
+      link: options.imageUrl,
+      ...(options.caption ? { caption: options.caption } : {}),
+    },
+  });
+}
+
 export async function sendWhatsAppText(to: string, text: string): Promise<void> {
   await callWhatsAppMessagesApi({
     to,
