@@ -1,4 +1,4 @@
-import { BRAND } from "./brand";
+import { BRAND } from "../brand";
 import type { OrientationMode, PresetId } from "./presets";
 
 export type PhotoFormat = "jpeg" | "webp";

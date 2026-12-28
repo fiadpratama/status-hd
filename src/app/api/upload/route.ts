@@ -1,12 +1,12 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
-import { PHOTO_MAX_WHATSAPP_BYTES } from "@/lib/photo";
-import { MAX_WHATSAPP_BYTES } from "@/lib/presets";
+import { PHOTO_MAX_WHATSAPP_BYTES } from "@/lib/media/photo";
+import { MAX_WHATSAPP_BYTES } from "@/lib/media/presets";
 import {
   checkRateLimit,
   getClientIp,
   isSameOriginRequest,
-} from "@/lib/rateLimit";
-import { isWhatsAppBotConfigured } from "@/lib/whatsapp";
+} from "@/lib/server/rateLimit";
+import { isWhatsAppBotConfigured } from "@/lib/server/whatsapp";
 
 const SAFE_VIDEO_UPLOAD_PATH_RE = /^temp-videos\/[a-zA-Z0-9_-]{1,64}\.mp4$/;
 const SAFE_IMAGE_UPLOAD_PATH_RE =

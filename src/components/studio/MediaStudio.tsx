@@ -5,33 +5,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Download,
-  Film,
-  FlipHorizontal2,
-  Image as ImageIcon,
   Info,
-  Maximize2,
   Minus,
   Plus,
-  Redo2,
-  RefreshCw,
   RotateCcw,
-  RotateCw,
   Share2,
-  ShieldCheck,
   SlidersHorizontal,
-  Undo2,
-  Upload,
   X,
 } from "lucide-react";
 import { BRAND } from "@/lib/brand";
+import { DICTIONARIES, saveLocalePreference, type Locale } from "@/lib/i18n";
 import {
   encodeVideoForWhatsApp,
   readVideoMetadata,
   resetFfmpegEngine,
   type EncodedSegment,
   type EncodeProgress,
-} from "@/lib/ffmpeg";
-import { DICTIONARIES, saveLocalePreference, type Locale } from "@/lib/i18n";
+} from "@/lib/media/ffmpeg";
 import {
   getPhotoPresetDefaults,
   optimizePhotoForWhatsApp,
@@ -40,7 +30,7 @@ import {
   type PhotoAdvancedSettings,
   type PhotoMetadata,
   type PhotoRotation,
-} from "@/lib/photo";
+} from "@/lib/media/photo";
 import {
   buildVideoPreviewCssFilter,
   formatBytes,
@@ -52,13 +42,21 @@ import {
   type PresetId,
   type SplitDuration,
   type VideoMetadata,
-} from "@/lib/presets";
-import { BeforeAfterStage, type PhotoViewMode } from "./BeforeAfterStage";
-import { MediaLightbox } from "./MediaLightbox";
+} from "@/lib/media/presets";
+import { MediaLightbox } from "@/components/lightbox/MediaLightbox";
+import {
+  BeforeAfterStage,
+  type PhotoViewMode,
+} from "@/components/photo/BeforeAfterStage";
+import { PhotoInspector } from "@/components/photo/PhotoInspector";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { VideoInspector } from "@/components/video/VideoInspector";
+import { VideoTimeline } from "@/components/video/VideoTimeline";
+import { LandingHero } from "./LandingHero";
 import { OutputList } from "./OutputList";
-import { PresetSelector } from "./PresetSelector";
-import { Tooltip } from "./Tooltip";
-import { VideoTimeline } from "./VideoTimeline";
+import { StageToolbar } from "./StageToolbar";
+import { StudioFooter } from "./StudioFooter";
+import { StudioHeader } from "./StudioHeader";
 
 interface MediaStudioProps {
   initialLocale: Locale;
@@ -78,7 +76,10 @@ const MAX_HISTORY = 30;
 const MIN_TRIM_GAP = 0.5;
 const VIDEO_MEMORY_BUFFER_LIMIT_BYTES = 30 * 1024 * 1024;
 
-async function snapshotFileToMemory(file: File, fallbackType: string): Promise<File> {
+async function snapshotFileToMemory(
+  file: File,
+  fallbackType: string
+): Promise<File> {
   const bytes = await file.arrayBuffer();
   return new File([bytes], file.name, {
     type: file.type || fallbackType,
@@ -106,86 +107,6 @@ function revokeEncodedPhotoUrls(photo: EncodedPhoto | null): void {
   if (photo.transformedBeforeUrl) {
     URL.revokeObjectURL(photo.transformedBeforeUrl);
   }
-}
-
-function BrandMark({ size = 26 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <circle
-        cx="16"
-        cy="16"
-        r="12.5"
-        stroke="currentColor"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeDasharray="60 19"
-        transform="rotate(-118 16 16)"
-      />
-      <circle
-        cx="16"
-        cy="16"
-        r="12.5"
-        stroke="var(--accent)"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeDasharray="13 66"
-        transform="rotate(-17 16 16)"
-      />
-      <path d="M13 11.2L21.6 16L13 20.8V11.2Z" fill="var(--accent)" />
-    </svg>
-  );
-}
-
-function GitHubIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
-    </svg>
-  );
-}
-
-function InstagramIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
-      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
-    </svg>
-  );
-}
-
-function TikTokIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1Z" />
-    </svg>
-  );
 }
 
 function detectMediaKind(file: File): MediaKind | null {
@@ -1115,8 +1036,6 @@ export function MediaStudio({
   );
 
   const activeFileName = photoMeta?.name ?? videoMeta?.name ?? "";
-  const photoViewIndex =
-    photoViewMode === "split" ? 0 : photoViewMode === "result" ? 1 : 2;
   const zoomPercentLabel =
     zoom <= 1.001 ? t.zoomFitLabel : `${Math.round(zoom * 100)}%`;
   const useVideoCropPreview =
@@ -1129,122 +1048,17 @@ export function MediaStudio({
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-(--surface-canvas) text-(--ink-primary)">
-      <header className="border-b border-(--border-hairline) px-4 sm:px-6 lg:px-8">
-        <div className="flex h-13 w-full items-center justify-between gap-4">
-            {hasMedia ? (
-              <button
-                type="button"
-                disabled={processingVideo}
-                onClick={handleClearMedia}
-                aria-label={`${BRAND.name} — ${t.closeFile}`}
-                className={`flex min-w-0 items-center gap-2.5 text-left ${
-                  processingVideo
-                    ? "cursor-not-allowed opacity-60"
-                    : "cursor-pointer"
-                }`}
-              >
-                <BrandMark size={25} />
-                <span className="flex items-baseline gap-1 text-lg/none tracking-tight text-(--ink-primary)">
-                  <span className="font-display font-medium">
-                    {BRAND.wordmarkPrimary}
-                  </span>
-                  <span className="font-sans text-[0.76em] font-bold tracking-wide text-(--accent)">
-                    {BRAND.wordmarkAccent}
-                  </span>
-                </span>
-              </button>
-            ) : (
-              <div className="flex min-w-0 items-center gap-2.5">
-                <BrandMark size={25} />
-                <span className="flex items-baseline gap-1 text-lg/none tracking-tight text-(--ink-primary)">
-                  <span className="font-display font-medium">
-                    {BRAND.wordmarkPrimary}
-                  </span>
-                  <span className="font-sans text-[0.76em] font-bold tracking-wide text-(--accent)">
-                    {BRAND.wordmarkAccent}
-                  </span>
-                </span>
-              </div>
-            )}
-
-            {hasMedia ? (
-              <div className="hidden min-w-0 items-center gap-2 md:flex">
-                <span className="inline-flex items-center gap-1.5 text-xs text-(--ink-secondary)">
-                  {mediaKind === "photo" ? (
-                    <ImageIcon
-                      className="h-3.5 w-3.5 text-(--accent)"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Film
-                      className="h-3.5 w-3.5 text-(--accent)"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="max-w-64 truncate font-medium text-(--ink-primary)">
-                    {activeFileName}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  disabled={processingVideo}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="group inline-flex items-center gap-1.5 rounded-full border border-(--border-hairline) px-3 py-1 text-xs font-medium text-(--ink-primary) hover:border-(--border-strong) disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className="icon-nudge-cw h-3 w-3"
-                    aria-hidden="true"
-                  />
-                  <span>{t.changeFile}</span>
-                </button>
-                <Tooltip label={t.closeFile} side="bottom">
-                  <button
-                    type="button"
-                    disabled={processingVideo}
-                    onClick={handleClearMedia}
-                    aria-label={t.closeFile}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-(--border-hairline) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:opacity-50"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              </div>
-            ) : null}
-
-            <div
-              role="group"
-              aria-label="Language"
-              className="relative grid grid-cols-2 rounded-full border border-(--border-hairline) bg-(--surface-panel) p-0.5"
-            >
-              <span
-                aria-hidden="true"
-                className="segment-pill-indicator"
-                style={{
-                  width: "calc((100% - 4px) / 2)",
-                  transform: `translateX(${locale === "id" ? 100 : 0}%)`,
-                }}
-              />
-              {(["en", "id"] as const).map((code) => {
-                const active = locale === code;
-                return (
-                  <button
-                    key={code}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handleLocaleChange(code)}
-                    className={`font-mono-tech relative z-10 rounded-full px-3 py-1 text-[0.7rem] font-semibold uppercase ${
-                      active
-                        ? "text-(--surface-canvas)"
-                        : "text-(--ink-secondary) hover:text-(--ink-primary)"
-                    }`}
-                  >
-                    {code}
-                  </button>
-                );
-              })}
-            </div>
-        </div>
-      </header>
+      <StudioHeader
+        t={t}
+        locale={locale}
+        hasMedia={hasMedia}
+        mediaKind={mediaKind}
+        activeFileName={activeFileName}
+        processingVideo={processingVideo}
+        onLocaleChange={handleLocaleChange}
+        onReplaceFile={() => fileInputRef.current?.click()}
+        onClearMedia={handleClearMedia}
+      />
 
       <input
         ref={fileInputRef}
@@ -1263,389 +1077,45 @@ export function MediaStudio({
       />
 
       {!hasMedia ? (
-        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center px-4 py-10 sm:px-8 sm:py-16">
-          <div className="reveal-up w-full max-w-2xl space-y-8 text-center">
-            <div className="space-y-3">
-              <h1 className="font-display text-4xl/[1.08] font-medium tracking-tight text-(--ink-primary) sm:text-5xl/[1.08]">
-                {t.heroTitle}
-              </h1>
-              <p className="mx-auto max-w-lg text-sm/relaxed text-(--ink-secondary) sm:text-base/relaxed">
-                {t.tagline}
-              </p>
-            </div>
-
-            <label
-              htmlFor="media-file-input"
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDraggingOver(true);
-              }}
-              onDragLeave={() => setDraggingOver(false)}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDraggingOver(false);
-                const dropped = event.dataTransfer.files?.[0];
-                if (dropped) {
-                  void handleFileSelected(dropped);
-                }
-              }}
-              className={`drop-surface group flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-12 transition-colors sm:py-16 ${
-                draggingOver
-                  ? "border-(--accent) bg-(--accent-wash)"
-                  : "border-(--border-strong) bg-(--surface-panel)/60 hover:border-(--accent) hover:bg-(--surface-panel)"
-              }`}
-            >
-              <Upload
-                className={`icon-lift mb-4 h-6 w-6 text-(--accent) ${
-                  draggingOver ? "-translate-y-1 scale-105" : ""
-                }`}
-                aria-hidden="true"
-              />
-              <span className="text-sm font-semibold text-(--ink-primary)">
-                {t.dropTitle}
-              </span>
-              <span className="font-mono-tech mt-1 text-xs text-balance text-(--ink-secondary)">
-                {t.dropSubtitle}
-              </span>
-              <span className="cta-primary mt-5 inline-flex items-center rounded-full px-5 py-2 text-xs font-semibold">
-                {t.dropAction}
-              </span>
-              <span className="font-mono-tech mt-3 hidden text-[0.7rem] text-(--ink-muted) sm:block">
-                {t.pasteHint}
-              </span>
-            </label>
-
-            {errorMessage ? (
-              <div
-                role="alert"
-                className="reveal-soft mx-auto flex max-w-lg items-center justify-center gap-2 text-xs text-(--danger)"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{errorMessage}</span>
-              </div>
-            ) : null}
-
-            <p className="mx-auto inline-flex max-w-md items-start justify-center gap-2 text-left text-xs text-(--ink-muted) sm:max-w-none sm:items-center sm:text-center">
-              <ShieldCheck
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-(--accent) sm:mt-0"
-                aria-hidden="true"
-              />
-              <span>{t.privacyLine}</span>
-            </p>
-          </div>
-        </main>
+        <LandingHero
+          t={t}
+          draggingOver={draggingOver}
+          errorMessage={errorMessage}
+          onDragStateChange={setDraggingOver}
+          onFileDrop={(dropped) => void handleFileSelected(dropped)}
+        />
       ) : (
         <main className="reveal-soft grid w-full flex-1 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
           <section className="studio-stage-grid flex min-h-104 flex-col justify-between lg:h-[calc(100dvh-3.25rem)]">
-            <div className="border-b border-(--border-hairline) bg-(--surface-canvas)">
-              <div className="flex items-center justify-between gap-2 border-b border-(--border-hairline) px-4 py-2 md:hidden">
-                <span className="inline-flex min-w-0 items-center gap-1.5 text-xs">
-                  {mediaKind === "photo" ? (
-                    <ImageIcon
-                      className="h-3.5 w-3.5 shrink-0 text-(--accent)"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Film
-                      className="h-3.5 w-3.5 shrink-0 text-(--accent)"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="truncate font-medium text-(--ink-primary)">
-                    {activeFileName}
-                  </span>
-                </span>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={processingVideo}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="group inline-flex items-center gap-1 rounded-full border border-(--border-hairline) px-2.5 py-1 text-xs font-medium text-(--ink-primary) disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className="icon-nudge-cw h-3 w-3"
-                      aria-hidden="true"
-                    />
-                    <span>{t.changeFile}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={processingVideo}
-                    onClick={handleClearMedia}
-                    aria-label={t.closeFile}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-(--border-hairline) text-(--ink-secondary) disabled:opacity-50"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              <div
-                className={
-                  mediaKind === "photo"
-                    ? "flex flex-col gap-2 px-3.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-5"
-                    : "flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 sm:px-5"
-                }
-              >
-                {mediaKind === "photo" ? (
-                  <>
-                    <div className="segment-track w-full grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5 sm:w-auto">
-                      <span
-                        aria-hidden="true"
-                        className="segment-indicator"
-                        style={{
-                          width: "calc((100% - 4px) / 3)",
-                          transform: `translateX(${photoViewIndex * 100}%)`,
-                        }}
-                      />
-                      {(["split", "result", "original"] as const).map((mode) => (
-                        <label
-                          key={mode}
-                          className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2.5 py-1 text-[0.72rem] font-medium text-(--ink-secondary) hover:text-(--ink-primary)"
-                        >
-                          <input
-                            type="radio"
-                            name="photo-view-mode"
-                            value={mode}
-                            checked={photoViewMode === mode}
-                            onChange={() => setPhotoViewMode(mode)}
-                            className="sr-only"
-                          />
-                          <span>
-                            {mode === "split"
-                              ? t.stageSplit
-                              : mode === "result"
-                                ? t.stageResult
-                                : t.stageOriginal}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-
-                    <div className="flex w-full items-center justify-between sm:w-auto sm:justify-start sm:gap-1">
-                      <div className="flex items-center gap-1">
-                        <Tooltip label={t.rotateLabel} side="bottom">
-                          <button
-                            type="button"
-                            onClick={handleRotatePhoto}
-                            aria-label={t.rotateLabel}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) sm:h-7 sm:w-7"
-                          >
-                            <RotateCw
-                              style={{
-                                transform: `rotate(${rotateTick * 90}deg)`,
-                              }}
-                              className="h-3.5 w-3.5 transition-transform"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </Tooltip>
-
-                        <Tooltip label={t.flipLabel} side="bottom">
-                          <button
-                            type="button"
-                            onClick={handleFlipPhoto}
-                            aria-label={t.flipLabel}
-                            aria-pressed={photoAdvanced.flipHorizontal}
-                            className={`inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors sm:h-7 sm:w-7 ${
-                              photoAdvanced.flipHorizontal
-                                ? "border-(--accent) bg-(--accent-wash) text-(--accent)"
-                                : "border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary)"
-                            }`}
-                          >
-                            <FlipHorizontal2
-                              className={`h-3.5 w-3.5 transition-transform ${
-                                photoAdvanced.flipHorizontal
-                                  ? "-scale-x-100"
-                                  : ""
-                              }`}
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </Tooltip>
-                      </div>
-
-                      <span
-                        aria-hidden="true"
-                        className="mx-1 hidden h-4 w-px bg-(--border-hairline) sm:inline-block"
-                      />
-
-                      <div className="flex items-center gap-1">
-                        <Tooltip
-                          label={t.undoLabel}
-                          shortcut="Ctrl+Z"
-                          side="bottom"
-                          disabled={!canUndo}
-                        >
-                          <button
-                            type="button"
-                            disabled={!canUndo}
-                            onClick={handleUndo}
-                            aria-label={t.undoLabel}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
-                          >
-                            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </Tooltip>
-
-                        <Tooltip
-                          label={t.redoLabel}
-                          shortcut="Ctrl+Shift+Z"
-                          side="bottom"
-                          disabled={!canRedo}
-                        >
-                          <button
-                            type="button"
-                            disabled={!canRedo}
-                            onClick={handleRedo}
-                            aria-label={t.redoLabel}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
-                          >
-                            <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </Tooltip>
-
-                        <Tooltip
-                          label={t.fullscreenEnterLabel}
-                          shortcut="F"
-                          side="bottom"
-                        >
-                          <button
-                            type="button"
-                            onClick={handleOpenLightbox}
-                            aria-label={t.fullscreenEnterLabel}
-                            className="group inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) sm:hidden"
-                          >
-                            <Maximize2
-                              className="icon-expand h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </Tooltip>
-                      </div>
-                    </div>
-
-                    <div className="hidden items-center gap-1.5 sm:flex">
-                      {photoMeta && encodedPhoto ? (
-                        <span className="font-mono-tech mr-1 text-[0.7rem] text-(--ink-secondary)">
-                          {photoMeta.width}×{photoMeta.height} →{" "}
-                          <span className="text-(--ink-primary)">
-                            {encodedPhoto.width}×{encodedPhoto.height}
-                          </span>{" "}
-                          · {t.photoFormatLabels[photoAdvanced.format]} Q
-                          {encodedPhoto.qualityUsed}
-                        </span>
-                      ) : null}
-
-                      <Tooltip
-                        label={t.fullscreenEnterLabel}
-                        shortcut="F"
-                        side="bottom"
-                      >
-                        <button
-                          type="button"
-                          onClick={handleOpenLightbox}
-                          aria-label={t.fullscreenEnterLabel}
-                          className="group inline-flex h-7 w-7 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary)"
-                        >
-                          <Maximize2
-                            className="icon-expand h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                        </button>
-                      </Tooltip>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    {segments.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div className="segment-track grid-cols-2 rounded-lg bg-(--surface-recessed) p-0.5">
-                          <span
-                            aria-hidden="true"
-                            className="segment-indicator"
-                            style={{
-                              width: "calc((100% - 4px) / 2)",
-                              transform: `translateX(${stageTab === "result" ? 100 : 0}%)`,
-                            }}
-                          />
-                          {(["original", "result"] as const).map((tab) => (
-                            <label
-                              key={tab}
-                              className="segment-option flex cursor-pointer items-center justify-center rounded-md px-3 py-1 text-xs font-medium text-(--ink-secondary)"
-                            >
-                              <input
-                                type="radio"
-                                name="stage-tab"
-                                value={tab}
-                                checked={stageTab === tab}
-                                onChange={() => setStageTab(tab)}
-                                className="sr-only"
-                              />
-                              <span>
-                                {tab === "original"
-                                  ? t.stageOriginal
-                                  : t.stageResult}
-                              </span>
-                            </label>
-                          ))}
-                        </div>
-
-                        {stageTab === "result" && segments.length > 1 ? (
-                          <div className="flex flex-wrap items-center gap-1">
-                            {segments.map((seg, idx) => (
-                              <button
-                                key={seg.fileName}
-                                type="button"
-                                onClick={() => setActiveClipIndex(idx)}
-                                className={`font-mono-tech rounded-md px-2.5 py-1 text-[0.72rem] font-medium ${
-                                  idx === activeClipIndex
-                                    ? "bg-(--ink-primary) text-(--surface-canvas)"
-                                    : "bg-(--surface-recessed) text-(--ink-secondary) hover:text-(--ink-primary)"
-                                }`}
-                              >
-                                {t.partLabel(idx + 1, segments.length)}
-                              </button>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : videoMeta ? (
-                      <span className="font-mono-tech text-xs text-(--ink-secondary)">
-                        {videoMeta.width}×{videoMeta.height} ·{" "}
-                        {formatBytes(videoMeta.sizeBytes)}
-                      </span>
-                    ) : null}
-
-                    <div className="flex items-center gap-1.5">
-                      {videoMeta ? (
-                        <span className="font-mono-tech mr-1 text-[0.72rem] text-(--ink-secondary)">
-                          {estimatedClipCount} {t.clipsUnit}
-                        </span>
-                      ) : null}
-
-                      <Tooltip
-                        label={t.fullscreenEnterLabel}
-                        shortcut="F"
-                        side="bottom"
-                      >
-                        <button
-                          type="button"
-                          onClick={handleOpenLightbox}
-                          aria-label={t.fullscreenEnterLabel}
-                          className="group inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) sm:h-7 sm:w-7"
-                        >
-                          <Maximize2
-                            className="icon-expand h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                        </button>
-                      </Tooltip>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
+            <StageToolbar
+              t={t}
+              mediaKind={mediaKind}
+              activeFileName={activeFileName}
+              processingVideo={processingVideo}
+              onReplaceFile={() => fileInputRef.current?.click()}
+              onClearMedia={handleClearMedia}
+              onOpenLightbox={handleOpenLightbox}
+              photoViewMode={photoViewMode}
+              onPhotoViewModeChange={setPhotoViewMode}
+              photoFlipHorizontal={photoAdvanced.flipHorizontal}
+              rotateTick={rotateTick}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              onRotatePhoto={handleRotatePhoto}
+              onFlipPhoto={handleFlipPhoto}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              photoMeta={photoMeta}
+              encodedPhoto={encodedPhoto}
+              photoFormat={photoAdvanced.format}
+              videoMeta={videoMeta}
+              segments={segments}
+              stageTab={stageTab}
+              onStageTabChange={setStageTab}
+              activeClipIndex={activeClipIndex}
+              onSelectClip={setActiveClipIndex}
+              estimatedClipCount={estimatedClipCount}
+            />
 
             {mediaKind === "photo" && previewUrl && photoMeta ? (
               <BeforeAfterStage
@@ -1669,7 +1139,9 @@ export function MediaStudio({
                 <div
                   style={
                     useVideoCropPreview
-                      ? ({ "--crop-ratio": String(videoCropRatio) } as CSSProperties)
+                      ? ({
+                          "--crop-ratio": String(videoCropRatio),
+                        } as CSSProperties)
                       : undefined
                   }
                   className={
@@ -1851,12 +1323,12 @@ export function MediaStudio({
                       {formatBytes(activeSegment.sizeBytes)}
                     </span>
                     <span aria-hidden="true" className="text-(--ink-secondary)">
-                ·
-              </span>
+                      ·
+                    </span>
                     <span>{formatDuration(activeSegment.durationSec)}</span>
                     <span aria-hidden="true" className="text-(--ink-secondary)">
-                ·
-              </span>
+                      ·
+                    </span>
                     <span>{activeSegment.videoBitrateKbps} kbps</span>
                   </div>
 
@@ -1930,8 +1402,7 @@ export function MediaStudio({
           <aside className="flex flex-col border-t border-(--border-hairline) bg-(--surface-canvas) lg:h-[calc(100dvh-3.25rem)] lg:border-t-0 lg:border-l">
             <div className="inspector-scroll flex-1 lg:overflow-y-auto">
               {mediaKind === "photo" ? (
-                <PresetSelector
-                  mediaKind="photo"
+                <PhotoInspector
                   t={t}
                   presetId={presetId}
                   orientation={orientation}
@@ -1943,8 +1414,7 @@ export function MediaStudio({
                   onAdvancedReset={handleAdvancedReset}
                 />
               ) : videoMeta ? (
-                <PresetSelector
-                  mediaKind="video"
+                <VideoInspector
                   t={t}
                   presetId={presetId}
                   splitDuration={splitDuration}
@@ -1971,214 +1441,119 @@ export function MediaStudio({
             </div>
 
             <div className="safe-bottom sticky bottom-0 z-30 space-y-2.5 border-t border-(--border-hairline) bg-(--surface-canvas) px-4 pt-3 shadow-[0_2px_0_var(--surface-canvas)] sm:px-5 sm:pt-3.5 lg:static lg:shadow-none">
-                {mediaKind === "video" && showLargeHint && !processingVideo ? (
-                  <p className="flex items-start gap-1.5 text-[0.72rem]/relaxed text-(--ink-secondary)">
-                    <Info
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-(--accent)"
-                      aria-hidden="true"
-                    />
-                    <span>{t.warningLargeVideo}</span>
-                  </p>
-                ) : null}
+              {mediaKind === "video" && showLargeHint && !processingVideo ? (
+                <p className="flex items-start gap-1.5 text-[0.72rem]/relaxed text-(--ink-secondary)">
+                  <Info
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-(--accent)"
+                    aria-hidden="true"
+                  />
+                  <span>{t.warningLargeVideo}</span>
+                </p>
+              ) : null}
 
-                {processingVideo && progress ? (
-                  <div className="reveal-soft space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span
-                        role="status"
-                        aria-live="polite"
-                        className="font-medium text-(--ink-primary)"
-                      >
-                        {progressLabel}
-                      </span>
-                      <span className="font-mono-tech shrink-0 text-[0.68rem] text-(--ink-secondary)">
-                        {progress.engineMode === "multi-thread"
-                          ? t.engineMultiThread
-                          : t.engineSingleThread}
-                      </span>
-                    </div>
-                    {progress.phase === "loading" &&
-                    (percent === 0 || percent >= 100) ? (
-                      <progress
-                        className="hd-progress"
-                        aria-label={progressLabel}
-                      />
-                    ) : (
-                      <progress
-                        className="hd-progress"
-                        max={100}
-                        value={percent}
-                        aria-label={progressLabel}
-                      />
-                    )}
+              {processingVideo && progress ? (
+                <div className="reveal-soft space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      className="font-medium text-(--ink-primary)"
+                    >
+                      {progressLabel}
+                    </span>
+                    <span className="font-mono-tech shrink-0 text-[0.68rem] text-(--ink-secondary)">
+                      {progress.engineMode === "multi-thread"
+                        ? t.engineMultiThread
+                        : t.engineSingleThread}
+                    </span>
                   </div>
-                ) : null}
-
-                {errorMessage ? (
-                  <div
-                    role="alert"
-                    className="reveal-soft flex items-start gap-2 border-l-2 border-(--danger) pl-2.5 text-xs text-(--danger)"
-                  >
-                    <AlertCircle
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
+                  {progress.phase === "loading" &&
+                  (percent === 0 || percent >= 100) ? (
+                    <progress
+                      className="hd-progress"
+                      aria-label={progressLabel}
                     />
-                    <span>{errorMessage}</span>
-                  </div>
-                ) : null}
+                  ) : (
+                    <progress
+                      className="hd-progress"
+                      max={100}
+                      value={percent}
+                      aria-label={progressLabel}
+                    />
+                  )}
+                </div>
+              ) : null}
 
-                {mediaKind === "photo" ? (
+              {errorMessage ? (
+                <div
+                  role="alert"
+                  className="reveal-soft flex items-start gap-2 border-l-2 border-(--danger) pl-2.5 text-xs text-(--danger)"
+                >
+                  <AlertCircle
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{errorMessage}</span>
+                </div>
+              ) : null}
+
+              {mediaKind === "photo" ? (
+                <button
+                  type="button"
+                  disabled={!encodedPhoto || updatingPhoto}
+                  onClick={() => {
+                    if (encodedPhoto) {
+                      triggerDownload(
+                        encodedPhoto.objectUrl,
+                        encodedPhoto.fileName
+                      );
+                    }
+                  }}
+                  className="cta-primary group inline-flex min-h-10.5 w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed"
+                >
+                  <Download
+                    className="icon-nudge-down h-4 w-4"
+                    aria-hidden="true"
+                  />
+                  <span>{t.exportPhotoButton}</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={!encodedPhoto || updatingPhoto}
-                    onClick={() => {
-                      if (encodedPhoto) {
-                        triggerDownload(
-                          encodedPhoto.objectUrl,
-                          encodedPhoto.fileName
-                        );
-                      }
-                    }}
-                    className="cta-primary group inline-flex min-h-10.5 w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed"
+                    disabled={!file || !videoMeta || processingVideo}
+                    onClick={handleProcessVideo}
+                    className="cta-primary inline-flex min-h-10.5 flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed"
                   >
-                    <Download
-                      className="icon-nudge-down h-4 w-4"
+                    <SlidersHorizontal
+                      className="h-4 w-4"
                       aria-hidden="true"
                     />
-                    <span>{t.exportPhotoButton}</span>
+                    <span>
+                      {segments.length > 0
+                        ? t.reoptimizeButton
+                        : t.processButton}
+                    </span>
                   </button>
-                ) : (
-                  <div className="flex items-center gap-2">
+
+                  {processingVideo ? (
                     <button
                       type="button"
-                      disabled={!file || !videoMeta || processingVideo}
-                      onClick={handleProcessVideo}
-                      className="cta-primary inline-flex min-h-10.5 flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed"
+                      onClick={handleCancel}
+                      className="inline-flex min-h-10.5 items-center gap-1.5 rounded-lg border border-(--border-hairline) px-3.5 py-2.5 text-sm font-medium text-(--ink-primary) hover:border-(--border-strong)"
                     >
-                      <SlidersHorizontal
-                        className="h-4 w-4"
-                        aria-hidden="true"
-                      />
-                      <span>
-                        {segments.length > 0
-                          ? t.reoptimizeButton
-                          : t.processButton}
-                      </span>
+                      <X className="h-4 w-4" aria-hidden="true" />
+                      <span>{t.cancelButton}</span>
                     </button>
-
-                    {processingVideo ? (
-                      <button
-                        type="button"
-                        onClick={handleCancel}
-                        className="inline-flex min-h-10.5 items-center gap-1.5 rounded-lg border border-(--border-hairline) px-3.5 py-2.5 text-sm font-medium text-(--ink-primary) hover:border-(--border-strong)"
-                      >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                        <span>{t.cancelButton}</span>
-                      </button>
-                    ) : null}
-                  </div>
-                )}
-              </div>
-            </aside>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          </aside>
         </main>
       )}
 
-      {!hasMedia ? (
-        <footer className="safe-bottom border-t border-(--border-hairline) px-4 pt-5 sm:px-6 sm:py-5 lg:px-8">
-          <div className="flex w-full flex-col items-center gap-3.5 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
-            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-(--ink-muted) sm:justify-start">
-              <span className="inline-flex items-center gap-1.5 font-medium text-(--ink-primary)">
-                <BrandMark size={17} />
-                <span>{BRAND.name}</span>
-              </span>
-              <span aria-hidden="true" className="text-(--ink-secondary)">
-                ·
-              </span>
-              <a
-                href={`${BRAND.repoUrl}/blob/main/LICENSE`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-(--ink-primary)"
-              >
-                {t.footerLicense}
-              </a>
-            </div>
-
-            <div className="flex flex-col items-center gap-3 text-xs text-(--ink-secondary) sm:flex-row sm:gap-5">
-              <nav
-                aria-label={t.footerColProject}
-                className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5"
-              >
-                <a
-                  href={BRAND.repoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-0.5 hover:text-(--ink-primary)"
-                >
-                  {t.footerRepo}
-                </a>
-                <a
-                  href={`${BRAND.repoUrl}/blob/main/SECURITY.md`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-0.5 hover:text-(--ink-primary)"
-                >
-                  {t.footerSecurityLink}
-                </a>
-                <a
-                  href={`${BRAND.repoUrl}/issues`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-0.5 hover:text-(--ink-primary)"
-                >
-                  {t.footerIssues}
-                </a>
-              </nav>
-
-              <span
-                aria-hidden="true"
-                className="hidden h-3.5 w-px bg-(--border-hairline) sm:inline-block"
-              />
-
-              <div className="flex items-center gap-2">
-                <Tooltip label={`GitHub ${BRAND.githubHandle}`} side="top">
-                  <a
-                    href={BRAND.githubProfileUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`GitHub ${BRAND.githubHandle}`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-recessed) hover:text-(--ink-primary)"
-                  >
-                    <GitHubIcon className="h-4 w-4" />
-                  </a>
-                </Tooltip>
-                <Tooltip label={`Instagram ${BRAND.instagramHandle}`} side="top">
-                  <a
-                    href={BRAND.instagramUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Instagram ${BRAND.instagramHandle}`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-recessed) hover:text-(--ink-primary)"
-                  >
-                    <InstagramIcon className="h-4 w-4" />
-                  </a>
-                </Tooltip>
-                <Tooltip label={`TikTok ${BRAND.tiktokHandle}`} side="top">
-                  <a
-                    href={BRAND.tiktokUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`TikTok ${BRAND.tiktokHandle}`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-recessed) hover:text-(--ink-primary)"
-                  >
-                    <TikTokIcon className="h-4 w-4" />
-                  </a>
-                </Tooltip>
-              </div>
-            </div>
-          </div>
-        </footer>
-      ) : null}
+      {!hasMedia ? <StudioFooter t={t} /> : null}
 
       {hasMedia && mediaKind ? (
         <MediaLightbox
@@ -2220,7 +1595,8 @@ export function MediaStudio({
           }
           onDownloadPhoto={
             encodedPhoto
-              ? () => triggerDownload(encodedPhoto.objectUrl, encodedPhoto.fileName)
+              ? () =>
+                  triggerDownload(encodedPhoto.objectUrl, encodedPhoto.fileName)
               : undefined
           }
           videoSrc={
@@ -2260,7 +1636,10 @@ export function MediaStudio({
           onDownloadVideo={
             activeSegment
               ? () =>
-                  triggerDownload(activeSegment.objectUrl, activeSegment.fileName)
+                  triggerDownload(
+                    activeSegment.objectUrl,
+                    activeSegment.fileName
+                  )
               : undefined
           }
         />

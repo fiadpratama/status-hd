@@ -5,13 +5,13 @@ import {
   generateJobCode,
   isValidTempBlobUrl,
   isValidTempBlobUrlForType,
-} from "../jobs";
+} from "../server/jobs";
 import {
   maskPhoneNumber,
   normalizeBotPhoneNumber,
   parseIncomingMessages,
   verifyWhatsAppSignature,
-} from "../whatsapp";
+} from "../server/whatsapp";
 
 describe("WhatsApp security and job helpers", () => {
   it("verifies valid Meta X-Hub-Signature-256 and rejects tampered payloads", () => {

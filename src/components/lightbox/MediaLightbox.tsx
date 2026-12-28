@@ -14,15 +14,18 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import type { EncodedSegment } from "@/lib/ffmpeg";
+import type { EncodedSegment } from "@/lib/media/ffmpeg";
 import type { Dictionary } from "@/lib/i18n";
 import {
   formatBytes,
   formatDuration,
   type OrientationMode,
-} from "@/lib/presets";
-import { BeforeAfterStage, type PhotoViewMode } from "./BeforeAfterStage";
-import { Tooltip } from "./Tooltip";
+} from "@/lib/media/presets";
+import {
+  BeforeAfterStage,
+  type PhotoViewMode,
+} from "@/components/photo/BeforeAfterStage";
+import { Tooltip } from "@/components/ui/Tooltip";
 
 interface MediaLightboxProps {
   open: boolean;

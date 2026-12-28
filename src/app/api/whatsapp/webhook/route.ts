@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { del } from "@vercel/blob";
-import { extractJobCode, loadDeliveryJob } from "@/lib/jobs";
-import { checkRateLimit } from "@/lib/rateLimit";
+import { extractJobCode, loadDeliveryJob } from "@/lib/server/jobs";
+import { checkRateLimit } from "@/lib/server/rateLimit";
 import {
   maskPhoneNumber,
   parseIncomingMessages,
@@ -11,7 +11,7 @@ import {
   verifyWebhookToken,
   verifyWhatsAppSignature,
   type IncomingWhatsAppMessage,
-} from "@/lib/whatsapp";
+} from "@/lib/server/whatsapp";
 
 export const maxDuration = 60;
 

@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
-import { MediaStudio } from "@/components/MediaStudio";
+import { MediaStudio } from "@/components/studio/MediaStudio";
 import { LOCALE_COOKIE_NAME, type Locale } from "@/lib/i18n";
-import { isWhatsAppBotConfigured } from "@/lib/whatsapp";
+import { isWhatsAppBotConfigured } from "@/lib/server/whatsapp";
 
 export const dynamic = "force-dynamic";
 

@@ -11,7 +11,7 @@ import {
   isAdvancedCustomized,
   MAX_WHATSAPP_BYTES,
   planSegments,
-} from "../presets";
+} from "../media/presets";
 
 describe("presets, pure-YUV filters, unified sliders, and bitrate budgeting", () => {
   it("keeps worst-case clip size strictly below 16 MB for 5s, 10s, 15s, 30s, and 60s clips", () => {

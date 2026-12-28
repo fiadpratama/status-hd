@@ -1,6 +1,6 @@
 import { FFmpeg, type FFFSType } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
-import { BRAND } from "./brand";
+import { BRAND } from "../brand";
 import {
   buildAudioArgs,
   buildFfmpegArgs,

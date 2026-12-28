@@ -9,10 +9,13 @@ import {
   ExternalLink,
   MessageCircle,
 } from "lucide-react";
-import type { EncodedSegment } from "@/lib/ffmpeg";
+import type { EncodedSegment } from "@/lib/media/ffmpeg";
 import type { Dictionary } from "@/lib/i18n";
-import { PHOTO_MAX_WHATSAPP_BYTES, type EncodedPhoto } from "@/lib/photo";
-import { MAX_WHATSAPP_BYTES } from "@/lib/presets";
+import {
+  PHOTO_MAX_WHATSAPP_BYTES,
+  type EncodedPhoto,
+} from "@/lib/media/photo";
+import { MAX_WHATSAPP_BYTES } from "@/lib/media/presets";
 
 interface OutputListProps {
   t: Dictionary;

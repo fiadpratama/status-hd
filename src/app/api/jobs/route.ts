@@ -4,18 +4,18 @@ import {
   saveDeliveryJob,
   type JobClip,
   type JobMediaType,
-} from "@/lib/jobs";
-import { PHOTO_MAX_WHATSAPP_BYTES } from "@/lib/photo";
-import { MAX_WHATSAPP_BYTES } from "@/lib/presets";
+} from "@/lib/server/jobs";
+import { PHOTO_MAX_WHATSAPP_BYTES } from "@/lib/media/photo";
+import { MAX_WHATSAPP_BYTES } from "@/lib/media/presets";
 import {
   checkRateLimit,
   getClientIp,
   isSameOriginRequest,
-} from "@/lib/rateLimit";
+} from "@/lib/server/rateLimit";
 import {
   isWhatsAppBotConfigured,
   normalizeBotPhoneNumber,
-} from "@/lib/whatsapp";
+} from "@/lib/server/whatsapp";
 
 const JOB_RATE_LIMIT = 12;
 const JOB_RATE_WINDOW_MS = 10 * 60 * 1000;

@@ -8,7 +8,7 @@ import {
   PHOTO_TEMP_MAX,
   PHOTO_TEMP_MIN,
   PHOTO_TEMP_NEUTRAL,
-} from "../photo";
+} from "../media/photo";
 
 describe("photo geometry, Kelvin temperature, transforms, and pixel pipeline", () => {
   it("computes bounding dimensions without upscaling and handles 90-degree rotation and portrait/landscape crops", () => {
