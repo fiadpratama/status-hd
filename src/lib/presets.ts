@@ -7,7 +7,7 @@ export type MaxResolution = 720 | 1080;
 export type FrameRateMode = "30" | "50" | "original";
 export type EncoderSpeed = "fast" | "balanced" | "best";
 export type TargetSizeMb = 8 | 12 | 15 | 30;
-export type AudioBitrateKbps = 96 | 128 | 192;
+export type AudioBitrateKbps = 0 | 96 | 128 | 192;
 
 export interface VideoMetadata {
   name: string;
@@ -29,6 +29,7 @@ export interface AdvancedSettings {
   encoderSpeed: EncoderSpeed;
   targetSizeMb: TargetSizeMb;
   audioBitrateKbps: AudioBitrateKbps;
+  cropOffset: number;
 }
 
 export interface PresetSpec {
@@ -91,6 +92,7 @@ export const TARGET_SIZE_OPTIONS: readonly TargetSizeMb[] = [
 ] as const;
 
 export const AUDIO_BITRATE_OPTIONS: readonly AudioBitrateKbps[] = [
+  0,
   96,
   128,
   192,
@@ -114,6 +116,7 @@ export const PRESET_SPECS: readonly PresetSpec[] = [
       encoderSpeed: "fast",
       targetSizeMb: 15,
       audioBitrateKbps: 128,
+      cropOffset: 0,
     },
   },
   {
@@ -134,6 +137,7 @@ export const PRESET_SPECS: readonly PresetSpec[] = [
       encoderSpeed: "balanced",
       targetSizeMb: 15,
       audioBitrateKbps: 128,
+      cropOffset: 0,
     },
   },
   {
@@ -153,6 +157,7 @@ export const PRESET_SPECS: readonly PresetSpec[] = [
       encoderSpeed: "best",
       targetSizeMb: 15,
       audioBitrateKbps: 128,
+      cropOffset: 0,
     },
   },
 ] as const;
@@ -182,7 +187,8 @@ export function isAdvancedCustomized(
     settings.maxResolution !== base.maxResolution ||
     settings.encoderSpeed !== base.encoderSpeed ||
     settings.targetSizeMb !== base.targetSizeMb ||
-    settings.audioBitrateKbps !== base.audioBitrateKbps
+    settings.audioBitrateKbps !== base.audioBitrateKbps ||
+    settings.cropOffset !== base.cropOffset
   );
 }
 
@@ -297,19 +303,26 @@ function buildGeometryFilters(
   width: number,
   height: number,
   orientation: OrientationMode,
-  maxResolution: MaxResolution
+  maxResolution: MaxResolution,
+  cropOffset = 0
 ): string[] {
   const longEdge = maxResolution === 720 ? 1280 : 1920;
   const shortEdge = maxResolution === 720 ? 720 : 1080;
+  const clampedOffset = clamp(cropOffset, -100, 100);
+  const cropFactor = Number(((clampedOffset + 100) / 200).toFixed(4));
 
   if (orientation === "portrait") {
     if (width === shortEdge && height === longEdge) {
       return [];
     }
     const flags = pickScaleFlags(width, height, shortEdge, longEdge);
+    const cropExpr =
+      clampedOffset === 0
+        ? `crop=${shortEdge}:${longEdge}`
+        : `crop=${shortEdge}:${longEdge}:(iw-ow)*${cropFactor}:(ih-oh)*${cropFactor}`;
     return [
       `scale=${shortEdge}:${longEdge}:force_original_aspect_ratio=increase:flags=${flags}`,
-      `crop=${shortEdge}:${longEdge}`,
+      cropExpr,
       "setsar=1",
     ];
   }
@@ -319,9 +332,13 @@ function buildGeometryFilters(
       return [];
     }
     const flags = pickScaleFlags(width, height, longEdge, shortEdge);
+    const cropExpr =
+      clampedOffset === 0
+        ? `crop=${longEdge}:${shortEdge}`
+        : `crop=${longEdge}:${shortEdge}:(iw-ow)*${cropFactor}:(ih-oh)*${cropFactor}`;
     return [
       `scale=${longEdge}:${shortEdge}:force_original_aspect_ratio=increase:flags=${flags}`,
-      `crop=${longEdge}:${shortEdge}`,
+      cropExpr,
       "setsar=1",
     ];
   }
@@ -339,13 +356,15 @@ export function buildScaleFilterChain(
   width: number,
   height: number,
   orientation: OrientationMode = "auto",
-  maxResolution: MaxResolution = 1080
+  maxResolution: MaxResolution = 1080,
+  cropOffset = 0
 ): string {
   const geometry = buildGeometryFilters(
     width,
     height,
     orientation,
-    maxResolution
+    maxResolution,
+    cropOffset
   );
   return [...geometry, "format=yuv420p"].join(",");
 }
@@ -359,7 +378,13 @@ export function buildVideoFilterChain(
 ): string {
   const settings = customSettings ?? getPresetDefaults(presetId);
   const filters: string[] = [
-    ...buildGeometryFilters(width, height, orientation, settings.maxResolution),
+    ...buildGeometryFilters(
+      width,
+      height,
+      orientation,
+      settings.maxResolution,
+      settings.cropOffset
+    ),
     "format=yuv420p",
   ];
 
@@ -568,14 +593,18 @@ function buildX264Params(
   preset: PresetSpec,
   settings: AdvancedSettings,
   encoderThreads: number,
-  isPass1 = false
+  isPass1 = false,
+  lowMemory = false
 ): string {
   const speed = resolveSpeedProfile(settings.encoderSpeed);
   const nr = resolveNoiseReduction(settings.denoise);
+  const lookahead = lowMemory
+    ? Math.min(12, speed.rcLookahead)
+    : speed.rcLookahead;
   const parts = [
     `threads=${encoderThreads}`,
     "lookahead-threads=1",
-    `ref=${isPass1 ? 1 : speed.ref}`,
+    `ref=${isPass1 ? 1 : lowMemory ? Math.min(2, speed.ref) : speed.ref}`,
     `subme=${isPass1 ? 2 : speed.subme}`,
     `trellis=${isPass1 ? 0 : speed.trellis}`,
     "direct=auto",
@@ -584,7 +613,7 @@ function buildX264Params(
     `aq-strength=${speed.aqStrength}`,
     `psy-rd=${preset.psyRd}`,
     "deblock=-1,-1",
-    `rc-lookahead=${speed.rcLookahead}`,
+    `rc-lookahead=${lookahead}`,
   ];
   if (!isPass1 && nr > 0) {
     parts.push(`nr=${nr}`);
@@ -666,7 +695,7 @@ export function buildAudioArgs(options: {
     );
   }
 
-  args.push("-y", options.outputName);
+  args.push("-avoid_negative_ts", "make_zero", "-y", options.outputName);
   return args;
 }
 
@@ -680,6 +709,7 @@ export function buildPass1Args(options: {
   orientation?: OrientationMode;
   advanced?: AdvancedSettings;
   encoderThreads?: number;
+  lowMemory?: boolean;
 }): string[] {
   const spec = getPresetSpec(options.presetId);
   const settings = options.advanced ?? getPresetDefaults(options.presetId);
@@ -690,7 +720,8 @@ export function buildPass1Args(options: {
     options.width,
     options.height,
     options.orientation ?? "auto",
-    settings.maxResolution
+    settings.maxResolution,
+    settings.cropOffset
   );
 
   const args: string[] = ["-threads", String(decoderThreads)];
@@ -720,7 +751,7 @@ export function buildPass1Args(options: {
     "-threads",
     String(encoderThreads),
     "-x264-params",
-    buildX264Params(spec, settings, encoderThreads, true),
+    buildX264Params(spec, settings, encoderThreads, true, options.lowMemory),
     "-preset",
     "veryfast",
     "-profile:v",
@@ -763,6 +794,7 @@ export function buildFfmpegArgs(options: {
   encoderThreads?: number;
   audioInputName?: string;
   disableAudio?: boolean;
+  lowMemory?: boolean;
 }): string[] {
   const spec = getPresetSpec(options.presetId);
   const settings = options.advanced ?? getPresetDefaults(options.presetId);
@@ -786,15 +818,19 @@ export function buildFfmpegArgs(options: {
 
   args.push("-i", options.inputName);
 
-  if (options.audioInputName) {
+  const noAudio = Boolean(
+    options.disableAudio || settings.audioBitrateKbps === 0
+  );
+
+  if (options.audioInputName && !noAudio) {
     args.push("-i", options.audioInputName);
   }
 
   args.push("-t", String(options.segment.durationSec), "-map", "0:v:0");
 
-  if (options.audioInputName) {
+  if (options.audioInputName && !noAudio) {
     args.push("-map", "1:a:0");
-  } else if (!options.disableAudio) {
+  } else if (!noAudio) {
     args.push("-map", "0:a:0?");
   }
 
@@ -810,7 +846,7 @@ export function buildFfmpegArgs(options: {
     "-threads",
     String(encoderThreads),
     "-x264-params",
-    buildX264Params(spec, settings, encoderThreads, false),
+    buildX264Params(spec, settings, encoderThreads, false, options.lowMemory),
     "-preset",
     speed.x264Preset,
     "-profile:v",
@@ -853,9 +889,9 @@ export function buildFfmpegArgs(options: {
     );
   }
 
-  if (options.audioInputName) {
+  if (options.audioInputName && !noAudio) {
     args.push("-c:a", "copy", "-shortest");
-  } else if (options.disableAudio) {
+  } else if (noAudio) {
     args.push("-an");
   } else {
     args.push(
@@ -873,8 +909,10 @@ export function buildFfmpegArgs(options: {
   args.push(
     "-movflags",
     "+faststart",
+    "-avoid_negative_ts",
+    "make_zero",
     "-max_muxing_queue_size",
-    "1024",
+    "2048",
     "-y",
     options.outputName
   );

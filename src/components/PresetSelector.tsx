@@ -27,6 +27,7 @@ import {
   type PresetId,
   type SplitDuration,
 } from "@/lib/presets";
+import { Tooltip } from "./Tooltip";
 
 interface BaseInspectorProps {
   t: Dictionary;
@@ -70,7 +71,7 @@ interface BipolarSliderRowProps {
   trackTone?: "neutral" | "temperature";
   formatValue?: (value: number) => string;
   disabled: boolean;
-  resetTitle: string;
+  resetLabel: string;
   onChange: (value: number) => void;
 }
 
@@ -85,7 +86,7 @@ function BipolarSliderRow({
   trackTone = "neutral",
   formatValue = formatSignedValue,
   disabled,
-  resetTitle,
+  resetLabel,
   onChange,
 }: BipolarSliderRowProps) {
   const span = Math.max(1, max - min);
@@ -105,26 +106,29 @@ function BipolarSliderRow({
         <label htmlFor={id} className="text-(--ink-secondary)">
           {label}
         </label>
-        <button
-          type="button"
+        <Tooltip
+          label={resetLabel}
+          side="top"
           disabled={disabled || isNeutral}
-          title={isNeutral ? undefined : resetTitle}
-          onClick={() => onChange(neutral)}
-          className={`font-mono-tech rounded-sm px-1.5 py-0.5 text-[0.72rem] font-medium transition-colors ${
-            isNeutral
-              ? "text-(--ink-muted)"
-              : "cursor-pointer text-(--ink-primary) hover:bg-(--surface-recessed) hover:text-(--accent)"
-          }`}
         >
-          {display}
-        </button>
+          <button
+            type="button"
+            disabled={disabled || isNeutral}
+            onClick={() => onChange(neutral)}
+            className={`font-mono-tech rounded-sm px-1.5 py-0.5 text-[0.72rem] font-medium transition-colors ${isNeutral
+                ? "text-(--ink-muted)"
+                : "cursor-pointer text-(--ink-primary) hover:bg-(--surface-recessed) hover:text-(--accent)"
+              }`}
+          >
+            {display}
+          </button>
+        </Tooltip>
       </div>
       <div className="range-wrap">
         <span
           aria-hidden="true"
-          className={`range-track-bg ${
-            trackTone === "temperature" ? "range-track-temperature" : ""
-          }`}
+          className={`range-track-bg ${trackTone === "temperature" ? "range-track-temperature" : ""
+            }`}
         />
         {!isNeutral ? (
           <span
@@ -251,6 +255,8 @@ export function PresetSelector(props: PresetSelectorProps) {
       ? isPhotoAdvancedCustomized(presetId, props.photoAdvanced)
       : isAdvancedCustomized(presetId, props.advanced);
 
+  const showCropOffset = orientation !== "auto";
+
   return (
     <div className="divide-y divide-(--border-hairline)">
       <fieldset disabled={disabled} className="space-y-2.5 px-5 py-4">
@@ -263,9 +269,12 @@ export function PresetSelector(props: PresetSelectorProps) {
               type="button"
               disabled={disabled}
               onClick={onAdvancedReset}
-              className="inline-flex items-center gap-1 text-[0.7rem] font-medium text-(--accent) hover:opacity-80 disabled:opacity-50"
+              className="group inline-flex items-center gap-1 text-[0.7rem] font-medium text-(--accent) hover:opacity-80 disabled:opacity-50"
             >
-              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <RotateCcw
+                className="icon-nudge-ccw h-3 w-3"
+                aria-hidden="true"
+              />
               <span>{t.advancedReset}</span>
             </button>
           ) : null}
@@ -289,9 +298,8 @@ export function PresetSelector(props: PresetSelectorProps) {
             return (
               <label
                 key={spec.id}
-                className={`segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1.5 text-xs font-semibold text-(--ink-secondary) hover:text-(--ink-primary) ${
-                  disabled ? "cursor-not-allowed opacity-60" : ""
-                }`}
+                className={`segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1.5 text-xs font-semibold text-(--ink-secondary) hover:text-(--ink-primary) ${disabled ? "cursor-not-allowed opacity-60" : ""
+                  }`}
               >
                 <input
                   type="radio"
@@ -309,7 +317,7 @@ export function PresetSelector(props: PresetSelectorProps) {
 
         <p
           key={`${mediaKind}-${presetId}`}
-          className="reveal-soft text-xs leading-relaxed text-(--ink-secondary)"
+          className="reveal-soft text-xs/relaxed text-(--ink-secondary)"
         >
           {activeCopy.description}
         </p>
@@ -333,9 +341,8 @@ export function PresetSelector(props: PresetSelectorProps) {
             {ORIENTATION_MODES.map((mode) => (
               <label
                 key={mode}
-                className={`segment-option flex cursor-pointer items-center justify-center whitespace-nowrap rounded-md px-2 py-1.5 text-xs font-medium text-(--ink-secondary) hover:text-(--ink-primary) ${
-                  disabled ? "cursor-not-allowed opacity-60" : ""
-                }`}
+                className={`segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1.5 text-xs font-medium whitespace-nowrap text-(--ink-secondary) hover:text-(--ink-primary) ${disabled ? "cursor-not-allowed opacity-60" : ""
+                  }`}
               >
                 <input
                   type="radio"
@@ -351,6 +358,35 @@ export function PresetSelector(props: PresetSelectorProps) {
           </div>
         </fieldset>
 
+        {showCropOffset ? (
+          <div className="reveal-soft">
+            <BipolarSliderRow
+              id={mediaKind === "photo" ? "photo-crop-offset" : "video-crop-offset"}
+              label={t.cropPositionLabel}
+              value={
+                mediaKind === "photo"
+                  ? props.photoAdvanced.cropOffset
+                  : props.advanced.cropOffset
+              }
+              disabled={disabled}
+              resetLabel={t.sliderClickReset}
+              onChange={(cropOffset) => {
+                if (mediaKind === "photo") {
+                  props.onPhotoAdvancedChange({
+                    ...props.photoAdvanced,
+                    cropOffset,
+                  });
+                } else {
+                  props.onAdvancedChange({
+                    ...props.advanced,
+                    cropOffset,
+                  });
+                }
+              }}
+            />
+          </div>
+        ) : null}
+
         {mediaKind === "photo" ? (
           <fieldset disabled={disabled} className="space-y-1.5">
             <legend className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
@@ -362,20 +398,18 @@ export function PresetSelector(props: PresetSelectorProps) {
                 className="segment-indicator"
                 style={{
                   width: "calc((100% - 4px) / 2)",
-                  transform: `translateX(${
-                    Math.max(
-                      0,
-                      PHOTO_FORMATS.indexOf(props.photoAdvanced.format)
-                    ) * 100
-                  }%)`,
+                  transform: `translateX(${Math.max(
+                    0,
+                    PHOTO_FORMATS.indexOf(props.photoAdvanced.format)
+                  ) * 100
+                    }%)`,
                 }}
               />
               {PHOTO_FORMATS.map((fmt) => (
                 <label
                   key={fmt}
-                  className={`segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1.5 text-xs font-medium text-(--ink-secondary) hover:text-(--ink-primary) ${
-                    disabled ? "cursor-not-allowed opacity-60" : ""
-                  }`}
+                  className={`segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1.5 text-xs font-medium text-(--ink-secondary) hover:text-(--ink-primary) ${disabled ? "cursor-not-allowed opacity-60" : ""
+                    }`}
                 >
                   <input
                     type="radio"
@@ -408,10 +442,9 @@ export function PresetSelector(props: PresetSelectorProps) {
                 className="segment-indicator"
                 style={{
                   width: "calc((100% - 4px) / 3)",
-                  transform: `translateX(${
-                    Math.max(0, SPLIT_OPTIONS.indexOf(props.splitDuration)) *
+                  transform: `translateX(${Math.max(0, SPLIT_OPTIONS.indexOf(props.splitDuration)) *
                     100
-                  }%)`,
+                    }%)`,
                 }}
               />
               {SPLIT_OPTIONS.map((opt) => {
@@ -424,9 +457,8 @@ export function PresetSelector(props: PresetSelectorProps) {
                 return (
                   <label
                     key={String(opt)}
-                    className={`segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1.5 text-xs font-medium text-(--ink-secondary) hover:text-(--ink-primary) ${
-                      disabled ? "cursor-not-allowed opacity-60" : ""
-                    }`}
+                    className={`segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1.5 text-xs font-medium text-(--ink-secondary) hover:text-(--ink-primary) ${disabled ? "cursor-not-allowed opacity-60" : ""
+                      }`}
                   >
                     <input
                       type="radio"
@@ -443,7 +475,7 @@ export function PresetSelector(props: PresetSelectorProps) {
             </div>
 
             {props.show60sHint ? (
-              <p className="reveal-soft flex items-start gap-1.5 pt-1 text-[0.72rem] leading-relaxed text-(--ink-secondary)">
+              <p className="reveal-soft flex items-start gap-1.5 pt-1 text-[0.72rem]/relaxed text-(--ink-secondary)">
                 <Info
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-(--accent)"
                   aria-hidden="true"
@@ -457,99 +489,101 @@ export function PresetSelector(props: PresetSelectorProps) {
 
       {mediaKind === "photo" ? (
         <>
-          <div className="space-y-2.5 px-5 py-4">
+          <div className="space-y-3 px-5 py-4">
             <p className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
               {t.advancedGroupImage}
             </p>
 
-            <BipolarSliderRow
-              id="photo-sharpness"
-              label={t.advancedSharpness}
-              value={props.photoAdvanced.sharpness}
-              disabled={disabled}
-              resetTitle={t.sliderResetHint}
-              onChange={(sharpness) =>
-                props.onPhotoAdvancedChange({
-                  ...props.photoAdvanced,
-                  sharpness,
-                })
-              }
-            />
-            <BipolarSliderRow
-              id="photo-clarity"
-              label={t.advancedClarity}
-              value={props.photoAdvanced.clarity}
-              disabled={disabled}
-              resetTitle={t.sliderResetHint}
-              onChange={(clarity) =>
-                props.onPhotoAdvancedChange({
-                  ...props.photoAdvanced,
-                  clarity,
-                })
-              }
-            />
-            <BipolarSliderRow
-              id="photo-temperature"
-              label={t.advancedTemperature}
-              value={props.photoAdvanced.temperature}
-              min={PHOTO_TEMP_MIN}
-              max={PHOTO_TEMP_MAX}
-              step={PHOTO_TEMP_STEP}
-              neutral={PHOTO_TEMP_NEUTRAL}
-              trackTone="temperature"
-              formatValue={(val) => `${val}K`}
-              disabled={disabled}
-              resetTitle={t.sliderTempResetHint}
-              onChange={(temperature) =>
-                props.onPhotoAdvancedChange({
-                  ...props.photoAdvanced,
-                  temperature,
-                })
-              }
-            />
-            <BipolarSliderRow
-              id="photo-saturation"
-              label={t.advancedSaturation}
-              value={props.photoAdvanced.saturation}
-              disabled={disabled}
-              resetTitle={t.sliderResetHint}
-              onChange={(saturation) =>
-                props.onPhotoAdvancedChange({
-                  ...props.photoAdvanced,
-                  saturation,
-                })
-              }
-            />
-            <BipolarSliderRow
-              id="photo-contrast"
-              label={t.advancedContrast}
-              value={props.photoAdvanced.contrast}
-              disabled={disabled}
-              resetTitle={t.sliderResetHint}
-              onChange={(contrast) =>
-                props.onPhotoAdvancedChange({
-                  ...props.photoAdvanced,
-                  contrast,
-                })
-              }
-            />
-            <BipolarSliderRow
-              id="photo-brightness"
-              label={t.advancedBrightness}
-              value={props.photoAdvanced.brightness}
-              disabled={disabled}
-              resetTitle={t.sliderResetHint}
-              onChange={(brightness) =>
-                props.onPhotoAdvancedChange({
-                  ...props.photoAdvanced,
-                  brightness,
-                })
-              }
-            />
+            <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 md:grid-cols-2 lg:grid-cols-1">
+              <BipolarSliderRow
+                id="photo-sharpness"
+                label={t.advancedSharpness}
+                value={props.photoAdvanced.sharpness}
+                disabled={disabled}
+                resetLabel={t.sliderClickReset}
+                onChange={(sharpness) =>
+                  props.onPhotoAdvancedChange({
+                    ...props.photoAdvanced,
+                    sharpness,
+                  })
+                }
+              />
+              <BipolarSliderRow
+                id="photo-clarity"
+                label={t.advancedClarity}
+                value={props.photoAdvanced.clarity}
+                disabled={disabled}
+                resetLabel={t.sliderClickReset}
+                onChange={(clarity) =>
+                  props.onPhotoAdvancedChange({
+                    ...props.photoAdvanced,
+                    clarity,
+                  })
+                }
+              />
+              <BipolarSliderRow
+                id="photo-temperature"
+                label={t.advancedTemperature}
+                value={props.photoAdvanced.temperature}
+                min={PHOTO_TEMP_MIN}
+                max={PHOTO_TEMP_MAX}
+                step={PHOTO_TEMP_STEP}
+                neutral={PHOTO_TEMP_NEUTRAL}
+                trackTone="temperature"
+                formatValue={(val) => `${val}K`}
+                disabled={disabled}
+                resetLabel={t.sliderClickReset}
+                onChange={(temperature) =>
+                  props.onPhotoAdvancedChange({
+                    ...props.photoAdvanced,
+                    temperature,
+                  })
+                }
+              />
+              <BipolarSliderRow
+                id="photo-saturation"
+                label={t.advancedSaturation}
+                value={props.photoAdvanced.saturation}
+                disabled={disabled}
+                resetLabel={t.sliderClickReset}
+                onChange={(saturation) =>
+                  props.onPhotoAdvancedChange({
+                    ...props.photoAdvanced,
+                    saturation,
+                  })
+                }
+              />
+              <BipolarSliderRow
+                id="photo-contrast"
+                label={t.advancedContrast}
+                value={props.photoAdvanced.contrast}
+                disabled={disabled}
+                resetLabel={t.sliderClickReset}
+                onChange={(contrast) =>
+                  props.onPhotoAdvancedChange({
+                    ...props.photoAdvanced,
+                    contrast,
+                  })
+                }
+              />
+              <BipolarSliderRow
+                id="photo-brightness"
+                label={t.advancedBrightness}
+                value={props.photoAdvanced.brightness}
+                disabled={disabled}
+                resetLabel={t.sliderClickReset}
+                onChange={(brightness) =>
+                  props.onPhotoAdvancedChange({
+                    ...props.photoAdvanced,
+                    brightness,
+                  })
+                }
+              />
+            </div>
           </div>
 
-          <details className="group px-5 py-3.5">
-            <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-(--ink-primary)">
+          <details className="studio-disclosure group">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 text-xs font-medium text-(--ink-primary)">
               <span className="flex items-center gap-2">
                 <span>{t.advancedGroupOutput}</span>
                 {customized ? (
@@ -559,27 +593,29 @@ export function PresetSelector(props: PresetSelectorProps) {
                 ) : null}
               </span>
               <ChevronDown
-                className="h-4 w-4 text-(--ink-secondary) transition-transform duration-200 group-open:rotate-180"
+                className="h-4 w-4 text-(--ink-secondary) transition-transform group-open:rotate-180"
                 aria-hidden="true"
               />
             </summary>
 
-            <div className="reveal-soft mt-3.5 space-y-3.5 border-t border-(--border-hairline) pt-3.5">
-              <LinearSliderRow
-                id="photo-quality"
-                label={t.photoQualityLabel}
-                value={props.photoAdvanced.quality}
-                min={60}
-                max={98}
-                suffix="%"
-                disabled={disabled}
-                onChange={(quality) =>
-                  props.onPhotoAdvancedChange({
-                    ...props.photoAdvanced,
-                    quality,
-                  })
-                }
-              />
+            <div className="space-y-3.5 px-5 pb-4">
+              <div className="border-t border-(--border-hairline) pt-3.5">
+                <LinearSliderRow
+                  id="photo-quality"
+                  label={t.photoQualityLabel}
+                  value={props.photoAdvanced.quality}
+                  min={60}
+                  max={98}
+                  suffix="%"
+                  disabled={disabled}
+                  onChange={(quality) =>
+                    props.onPhotoAdvancedChange({
+                      ...props.photoAdvanced,
+                      quality,
+                    })
+                  }
+                />
+              </div>
 
               <fieldset disabled={disabled} className="space-y-1.5">
                 <legend className="text-xs text-(--ink-secondary)">
@@ -591,12 +627,11 @@ export function PresetSelector(props: PresetSelectorProps) {
                     className="segment-indicator"
                     style={{
                       width: "calc((100% - 4px) / 3)",
-                      transform: `translateX(${
-                        Math.max(
-                          0,
-                          PHOTO_MAX_EDGES.indexOf(props.photoAdvanced.maxEdge)
-                        ) * 100
-                      }%)`,
+                      transform: `translateX(${Math.max(
+                        0,
+                        PHOTO_MAX_EDGES.indexOf(props.photoAdvanced.maxEdge)
+                      ) * 100
+                        }%)`,
                     }}
                   />
                   {PHOTO_MAX_EDGES.map((edge) => (
@@ -633,14 +668,13 @@ export function PresetSelector(props: PresetSelectorProps) {
                     className="segment-indicator"
                     style={{
                       width: "calc((100% - 4px) / 3)",
-                      transform: `translateX(${
-                        Math.max(
-                          0,
-                          PHOTO_TARGET_SIZES_KB.indexOf(
-                            props.photoAdvanced.targetSizeKb
-                          )
-                        ) * 100
-                      }%)`,
+                      transform: `translateX(${Math.max(
+                        0,
+                        PHOTO_TARGET_SIZES_KB.indexOf(
+                          props.photoAdvanced.targetSizeKb
+                        )
+                      ) * 100
+                        }%)`,
                     }}
                   />
                   {PHOTO_TARGET_SIZES_KB.map((kb) => (
@@ -672,8 +706,8 @@ export function PresetSelector(props: PresetSelectorProps) {
           </details>
         </>
       ) : (
-        <details className="group px-5 py-3.5">
-          <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-(--ink-primary)">
+        <details className="studio-disclosure group">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 text-xs font-medium text-(--ink-primary)">
             <span className="flex items-center gap-2">
               <span>{t.advancedHeading}</span>
               {customized ? (
@@ -683,57 +717,59 @@ export function PresetSelector(props: PresetSelectorProps) {
               ) : null}
             </span>
             <ChevronDown
-              className="h-4 w-4 text-(--ink-secondary) transition-transform duration-200 group-open:rotate-180"
+              className="h-4 w-4 text-(--ink-secondary) transition-transform group-open:rotate-180"
               aria-hidden="true"
             />
           </summary>
 
-          <div className="reveal-soft mt-3.5 space-y-4 border-t border-(--border-hairline) pt-3.5">
-            <div className="space-y-2.5">
+          <div className="space-y-4 px-5 pb-4">
+            <div className="space-y-3 border-t border-(--border-hairline) pt-3.5">
               <p className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
                 {t.advancedGroupImage}
               </p>
 
-              <BipolarSliderRow
-                id="adv-sharpness"
-                label={t.advancedSharpness}
-                value={props.advanced.sharpness}
-                disabled={disabled}
-                resetTitle={t.sliderResetHint}
-                onChange={(sharpness) =>
-                  props.onAdvancedChange({ ...props.advanced, sharpness })
-                }
-              />
-              <BipolarSliderRow
-                id="adv-saturation"
-                label={t.advancedSaturation}
-                value={props.advanced.saturation}
-                disabled={disabled}
-                resetTitle={t.sliderResetHint}
-                onChange={(saturation) =>
-                  props.onAdvancedChange({ ...props.advanced, saturation })
-                }
-              />
-              <BipolarSliderRow
-                id="adv-contrast"
-                label={t.advancedContrast}
-                value={props.advanced.contrast}
-                disabled={disabled}
-                resetTitle={t.sliderResetHint}
-                onChange={(contrast) =>
-                  props.onAdvancedChange({ ...props.advanced, contrast })
-                }
-              />
-              <BipolarSliderRow
-                id="adv-brightness"
-                label={t.advancedBrightness}
-                value={props.advanced.brightness}
-                disabled={disabled}
-                resetTitle={t.sliderResetHint}
-                onChange={(brightness) =>
-                  props.onAdvancedChange({ ...props.advanced, brightness })
-                }
-              />
+              <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 md:grid-cols-2 lg:grid-cols-1">
+                <BipolarSliderRow
+                  id="adv-sharpness"
+                  label={t.advancedSharpness}
+                  value={props.advanced.sharpness}
+                  disabled={disabled}
+                  resetLabel={t.sliderClickReset}
+                  onChange={(sharpness) =>
+                    props.onAdvancedChange({ ...props.advanced, sharpness })
+                  }
+                />
+                <BipolarSliderRow
+                  id="adv-saturation"
+                  label={t.advancedSaturation}
+                  value={props.advanced.saturation}
+                  disabled={disabled}
+                  resetLabel={t.sliderClickReset}
+                  onChange={(saturation) =>
+                    props.onAdvancedChange({ ...props.advanced, saturation })
+                  }
+                />
+                <BipolarSliderRow
+                  id="adv-contrast"
+                  label={t.advancedContrast}
+                  value={props.advanced.contrast}
+                  disabled={disabled}
+                  resetLabel={t.sliderClickReset}
+                  onChange={(contrast) =>
+                    props.onAdvancedChange({ ...props.advanced, contrast })
+                  }
+                />
+                <BipolarSliderRow
+                  id="adv-brightness"
+                  label={t.advancedBrightness}
+                  value={props.advanced.brightness}
+                  disabled={disabled}
+                  resetLabel={t.sliderClickReset}
+                  onChange={(brightness) =>
+                    props.onAdvancedChange({ ...props.advanced, brightness })
+                  }
+                />
+              </div>
 
               <fieldset disabled={disabled} className="space-y-1.5 pt-1">
                 <legend className="text-xs text-(--ink-secondary)">
@@ -745,12 +781,11 @@ export function PresetSelector(props: PresetSelectorProps) {
                     className="segment-indicator"
                     style={{
                       width: "calc((100% - 4px) / 3)",
-                      transform: `translateX(${
-                        Math.max(
-                          0,
-                          DENOISE_LEVELS.indexOf(props.advanced.denoise)
-                        ) * 100
-                      }%)`,
+                      transform: `translateX(${Math.max(
+                        0,
+                        DENOISE_LEVELS.indexOf(props.advanced.denoise)
+                      ) * 100
+                        }%)`,
                     }}
                   />
                   {DENOISE_LEVELS.map((level) => (
@@ -793,12 +828,11 @@ export function PresetSelector(props: PresetSelectorProps) {
                     className="segment-indicator"
                     style={{
                       width: "calc((100% - 4px) / 3)",
-                      transform: `translateX(${
-                        Math.max(
-                          0,
-                          FRAME_RATE_MODES.indexOf(props.advanced.frameRate)
-                        ) * 100
-                      }%)`,
+                      transform: `translateX(${Math.max(
+                        0,
+                        FRAME_RATE_MODES.indexOf(props.advanced.frameRate)
+                      ) * 100
+                        }%)`,
                     }}
                   />
                   {FRAME_RATE_MODES.map((fpsMode) => (
@@ -835,12 +869,11 @@ export function PresetSelector(props: PresetSelectorProps) {
                     className="segment-indicator"
                     style={{
                       width: "calc((100% - 4px) / 3)",
-                      transform: `translateX(${
-                        Math.max(
-                          0,
-                          ENCODER_SPEEDS.indexOf(props.advanced.encoderSpeed)
-                        ) * 100
-                      }%)`,
+                      transform: `translateX(${Math.max(
+                        0,
+                        ENCODER_SPEEDS.indexOf(props.advanced.encoderSpeed)
+                      ) * 100
+                        }%)`,
                     }}
                   />
                   {ENCODER_SPEEDS.map((speed) => (
@@ -877,9 +910,8 @@ export function PresetSelector(props: PresetSelectorProps) {
                     className="segment-indicator"
                     style={{
                       width: "calc((100% - 4px) / 2)",
-                      transform: `translateX(${
-                        (props.advanced.passes === 2 ? 1 : 0) * 100
-                      }%)`,
+                      transform: `translateX(${(props.advanced.passes === 2 ? 1 : 0) * 100
+                        }%)`,
                     }}
                   />
                   {([1, 2] as const).map((passes) => (
@@ -913,14 +945,13 @@ export function PresetSelector(props: PresetSelectorProps) {
                     className="segment-indicator"
                     style={{
                       width: "calc((100% - 4px) / 4)",
-                      transform: `translateX(${
-                        Math.max(
-                          0,
-                          TARGET_SIZE_OPTIONS.indexOf(
-                            props.advanced.targetSizeMb
-                          )
-                        ) * 100
-                      }%)`,
+                      transform: `translateX(${Math.max(
+                        0,
+                        TARGET_SIZE_OPTIONS.indexOf(
+                          props.advanced.targetSizeMb
+                        )
+                      ) * 100
+                        }%)`,
                     }}
                   />
                   {TARGET_SIZE_OPTIONS.map((sizeMb) => (
@@ -951,26 +982,25 @@ export function PresetSelector(props: PresetSelectorProps) {
                 <legend className="text-xs text-(--ink-secondary)">
                   {t.advancedAudioBitrate}
                 </legend>
-                <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
+                <div className="segment-track grid-cols-4 rounded-lg bg-(--surface-recessed) p-0.5">
                   <span
                     aria-hidden="true"
                     className="segment-indicator"
                     style={{
-                      width: "calc((100% - 4px) / 3)",
-                      transform: `translateX(${
-                        Math.max(
-                          0,
-                          AUDIO_BITRATE_OPTIONS.indexOf(
-                            props.advanced.audioBitrateKbps
-                          )
-                        ) * 100
-                      }%)`,
+                      width: "calc((100% - 4px) / 4)",
+                      transform: `translateX(${Math.max(
+                        0,
+                        AUDIO_BITRATE_OPTIONS.indexOf(
+                          props.advanced.audioBitrateKbps
+                        )
+                      ) * 100
+                        }%)`,
                     }}
                   />
                   {AUDIO_BITRATE_OPTIONS.map((kbps) => (
                     <label
                       key={kbps}
-                      className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-[0.72rem] font-medium text-(--ink-secondary)"
+                      className="segment-option flex cursor-pointer items-center justify-center rounded-md px-1 py-1 text-[0.7rem] font-medium text-(--ink-secondary)"
                     >
                       <input
                         type="radio"
@@ -985,7 +1015,9 @@ export function PresetSelector(props: PresetSelectorProps) {
                         }
                         className="sr-only"
                       />
-                      <span className="font-mono-tech">{kbps}k</span>
+                      <span className={kbps === 0 ? "" : "font-mono-tech"}>
+                        {kbps === 0 ? t.audioOffLabel : `${kbps}k`}
+                      </span>
                     </label>
                   ))}
                 </div>
@@ -1001,9 +1033,8 @@ export function PresetSelector(props: PresetSelectorProps) {
                     className="segment-indicator"
                     style={{
                       width: "calc((100% - 4px) / 2)",
-                      transform: `translateX(${
-                        (props.advanced.maxResolution === 1080 ? 1 : 0) * 100
-                      }%)`,
+                      transform: `translateX(${(props.advanced.maxResolution === 1080 ? 1 : 0) * 100
+                        }%)`,
                     }}
                   />
                   {([720, 1080] as const).map((res) => (

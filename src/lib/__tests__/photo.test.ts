@@ -45,6 +45,11 @@ describe("photo geometry, Kelvin temperature, transforms, and pixel pipeline", (
     expect(portrait.targetWidth).toBe(1080);
     expect(portrait.targetHeight).toBe(1920);
 
+    const portraitLeft = computePhotoDimensions(4000, 3000, "portrait", 1920, 0, -100);
+    const portraitRight = computePhotoDimensions(4000, 3000, "portrait", 1920, 0, 100);
+    expect(portraitLeft.sourceX).toBe(0);
+    expect(portraitRight.sourceX).toBe(4000 - 1688);
+
     const landscape = computePhotoDimensions(3000, 4000, "landscape", 1920);
     expect(landscape.sourceWidth).toBe(3000);
     expect(landscape.sourceHeight).toBe(1688);

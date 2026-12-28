@@ -255,11 +255,28 @@ describe("presets, pure-YUV filters, unified sliders, and bitrate budgeting", ()
   it("supports portrait 9:16, landscape 16:9, and detects custom advanced overrides", () => {
     const portrait = buildVideoFilterChain("fhd", 1920, 1080, "portrait");
     const landscape = buildVideoFilterChain("fhd", 1080, 1920, "landscape");
+    const shiftedPortrait = buildVideoFilterChain("fhd", 1920, 1080, "portrait", {
+      ...getPresetDefaults("fhd"),
+      cropOffset: -50,
+    });
 
     expect(portrait).toContain("scale=1080:1920:force_original_aspect_ratio=increase");
     expect(portrait).toContain("crop=1080:1920");
+    expect(shiftedPortrait).toContain("crop=1080:1920:(iw-ow)*0.25:(ih-oh)*0.25");
     expect(landscape).toContain("scale=1920:1080:force_original_aspect_ratio=increase");
     expect(landscape).toContain("crop=1920:1080");
+
+    const mutedArgs = buildFfmpegArgs({
+      inputName: "input.mp4",
+      outputName: "part_1.mp4",
+      presetId: "fhd",
+      width: 1920,
+      height: 1080,
+      segment: planSegments(15, 30, { audioBitrateKbps: 0 })[0],
+      advanced: { ...getPresetDefaults("fhd"), audioBitrateKbps: 0 },
+    });
+    expect(mutedArgs).toContain("-an");
+    expect(mutedArgs).not.toContain("0:a:0?");
 
     const defaults = getPresetDefaults("fhd");
     expect(isAdvancedCustomized("fhd", defaults)).toBe(false);
@@ -292,8 +309,27 @@ describe("presets, pure-YUV filters, unified sliders, and bitrate budgeting", ()
       mode: "channelmap-stereo",
     });
     expect(normAudioArgs).toContain("channelmap=channel_layout=stereo");
+    expect(normAudioArgs).toContain("-avoid_negative_ts");
+    expect(normAudioArgs).toContain("make_zero");
     expect(normAudioArgs).toContain("-vn");
     expect(normAudioArgs).toContain("0:a:0");
+
+    const lowMemArgs = buildFfmpegArgs({
+      inputName: "/input/input.mp4",
+      outputName: "part_1.mp4",
+      presetId: "fhd-plus",
+      width: 1920,
+      height: 1080,
+      segment: smallBudget[0],
+      encoderThreads: 2,
+      lowMemory: true,
+    });
+    expect(lowMemArgs.some((a) => a.includes("rc-lookahead=12"))).toBe(true);
+    expect(lowMemArgs.some((a) => a.includes("ref=2:"))).toBe(true);
+    expect(lowMemArgs).toContain("-avoid_negative_ts");
+    expect(lowMemArgs[lowMemArgs.indexOf("-max_muxing_queue_size") + 1]).toBe(
+      "2048"
+    );
 
     const muxedAudioArgs = buildFfmpegArgs({
       inputName: "/input/input.mp4",

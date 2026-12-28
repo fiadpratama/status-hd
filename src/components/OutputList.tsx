@@ -154,7 +154,7 @@ export function OutputList({
             <h3 className="text-xs font-semibold text-(--ink-primary)">
               {whatsappEnabled ? t.whatsappHeading : t.whatsappTipTitle}
             </h3>
-            <p className="mt-0.5 text-xs leading-relaxed text-(--ink-secondary)">
+            <p className="mt-0.5 text-xs/relaxed text-(--ink-secondary)">
               {whatsappEnabled
                 ? exceedsWhatsAppLimit
                   ? t.whatsappLimitExceeded
@@ -228,7 +228,7 @@ export function OutputList({
                 </div>
               </div>
 
-              <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-(--ink-secondary)">
+              <ol className="list-decimal space-y-1 pl-4 text-xs/relaxed text-(--ink-secondary)">
                 {t.whatsappReadySteps.map((step) => (
                   <li key={step}>{step}</li>
                 ))}
@@ -238,10 +238,13 @@ export function OutputList({
                 href={delivery.waLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="cta-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold"
+                className="cta-primary group inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold"
               >
                 <span>{t.openWhatsappButton}</span>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <ExternalLink
+                  className="icon-nudge-ne h-3.5 w-3.5"
+                  aria-hidden="true"
+                />
               </a>
 
               <p className="text-[0.7rem] text-(--ink-muted)">

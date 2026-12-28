@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -9,7 +10,6 @@ import {
   Image as ImageIcon,
   Info,
   Maximize2,
-  Minimize2,
   Minus,
   Plus,
   Redo2,
@@ -27,6 +27,7 @@ import { BRAND } from "@/lib/brand";
 import {
   encodeVideoForWhatsApp,
   readVideoMetadata,
+  resetFfmpegEngine,
   type EncodedSegment,
   type EncodeProgress,
 } from "@/lib/ffmpeg";
@@ -53,8 +54,10 @@ import {
   type VideoMetadata,
 } from "@/lib/presets";
 import { BeforeAfterStage, type PhotoViewMode } from "./BeforeAfterStage";
+import { MediaLightbox } from "./MediaLightbox";
 import { OutputList } from "./OutputList";
 import { PresetSelector } from "./PresetSelector";
+import { Tooltip } from "./Tooltip";
 import { VideoTimeline } from "./VideoTimeline";
 
 interface MediaStudioProps {
@@ -72,6 +75,28 @@ interface PhotoSnapshot {
 
 const ZOOM_PRESETS = [1, 1.5, 2, 3] as const;
 const MAX_HISTORY = 30;
+const MIN_TRIM_GAP = 0.5;
+const VIDEO_MEMORY_BUFFER_LIMIT_BYTES = 30 * 1024 * 1024;
+
+async function snapshotFileToMemory(file: File, fallbackType: string): Promise<File> {
+  const bytes = await file.arrayBuffer();
+  return new File([bytes], file.name, {
+    type: file.type || fallbackType,
+    lastModified: file.lastModified,
+  });
+}
+
+function isFileAccessExpiredError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "NotReadableError") {
+    return true;
+  }
+  if (error instanceof Error) {
+    return /NotReadableError|permission|could not be read/i.test(
+      `${error.name} ${error.message}`
+    );
+  }
+  return false;
+}
 
 function revokeEncodedPhotoUrls(photo: EncodedPhoto | null): void {
   if (!photo) {
@@ -208,7 +233,12 @@ export function MediaStudio({
   const [photoViewMode, setPhotoViewMode] = useState<PhotoViewMode>("split");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [stageExpanded, setStageExpanded] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxVideoInit, setLightboxVideoInit] = useState<{
+    time: number;
+    autoPlay: boolean;
+  }>({ time: 0, autoPlay: false });
+  const [rotateTick, setRotateTick] = useState(0);
 
   const [photoHistory, setPhotoHistory] = useState<PhotoSnapshot[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
@@ -226,6 +256,8 @@ export function MediaStudio({
 
   const [videoCurrentTime, setVideoCurrentTime] = useState(0);
   const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(false);
+  const [loopSelection, setLoopSelection] = useState(false);
 
   const [draggingOver, setDraggingOver] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -385,6 +417,7 @@ export function MediaStudio({
     }
     photoRunIdRef.current += 1;
     clearOutputs();
+    resetFfmpegEngine();
     if (previewRef.current) {
       URL.revokeObjectURL(previewRef.current);
     }
@@ -400,7 +433,10 @@ export function MediaStudio({
     setTrimEndSec(0);
     setVideoCurrentTime(0);
     setVideoPlaying(false);
-    setStageExpanded(false);
+    setVideoMuted(false);
+    setLoopSelection(false);
+    setLightboxOpen(false);
+    setRotateTick(0);
     setPhotoHistory([]);
     setHistoryIndex(-1);
     resetViewport();
@@ -427,21 +463,27 @@ export function MediaStudio({
           return;
         }
         try {
-          const nextPhotoMeta = await readPhotoMetadata(nextFile);
+          const stablePhotoFile = await snapshotFileToMemory(
+            nextFile,
+            "image/jpeg"
+          );
+          const nextPhotoMeta = await readPhotoMetadata(stablePhotoFile);
           clearOutputs();
+          resetFfmpegEngine();
           if (previewRef.current) {
             URL.revokeObjectURL(previewRef.current);
           }
-          const nextPreview = URL.createObjectURL(nextFile);
+          const nextPreview = URL.createObjectURL(stablePhotoFile);
           const initialPhotoAdv = getPhotoPresetDefaults(presetId);
-          setFile(nextFile);
+          setFile(stablePhotoFile);
           setMediaKind("photo");
           setPhotoMeta(nextPhotoMeta);
           setVideoMeta(null);
           setPreviewUrl(nextPreview);
           setPhotoAdvanced(initialPhotoAdv);
           setPhotoViewMode("split");
-          setStageExpanded(false);
+          setLightboxOpen(false);
+          setRotateTick(0);
           resetViewport();
           setPhotoHistory([
             {
@@ -464,13 +506,17 @@ export function MediaStudio({
       }
 
       try {
-        const nextVideoMeta = await readVideoMetadata(nextFile);
+        const stableVideoFile =
+          nextFile.size <= VIDEO_MEMORY_BUFFER_LIMIT_BYTES
+            ? await snapshotFileToMemory(nextFile, "video/mp4")
+            : nextFile;
+        const nextVideoMeta = await readVideoMetadata(stableVideoFile);
         clearOutputs();
         if (previewRef.current) {
           URL.revokeObjectURL(previewRef.current);
         }
-        const nextPreview = URL.createObjectURL(nextFile);
-        setFile(nextFile);
+        const nextPreview = URL.createObjectURL(stableVideoFile);
+        setFile(stableVideoFile);
         setMediaKind("video");
         setVideoMeta(nextVideoMeta);
         setPhotoMeta(null);
@@ -479,7 +525,9 @@ export function MediaStudio({
         setTrimEndSec(Number(nextVideoMeta.duration.toFixed(1)));
         setVideoCurrentTime(0);
         setVideoPlaying(false);
-        setStageExpanded(false);
+        setVideoMuted(false);
+        setLoopSelection(false);
+        setLightboxOpen(false);
         resetViewport();
         setPhotoHistory([]);
         setHistoryIndex(-1);
@@ -498,6 +546,163 @@ export function MediaStudio({
       t.errorVideoTooLarge,
     ]
   );
+
+  const handleVideoTogglePlay = useCallback(() => {
+    const el = videoRef.current;
+    if (!el) {
+      return;
+    }
+    if (el.paused) {
+      if (el.currentTime < trimStartSec || el.currentTime >= trimEndSec - 0.1) {
+        el.currentTime = trimStartSec;
+      }
+      void el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  }, [trimEndSec, trimStartSec]);
+
+  const handleVideoSeek = useCallback((sec: number) => {
+    const el = videoRef.current;
+    setVideoCurrentTime(sec);
+    if (el) {
+      el.currentTime = sec;
+    }
+  }, []);
+
+  const handleVideoStepFrame = useCallback(
+    (deltaFrames: number) => {
+      const el = videoRef.current;
+      if (!el || !videoMeta) {
+        return;
+      }
+      if (!el.paused) {
+        el.pause();
+      }
+      const nextSec = Number(
+        Math.max(
+          0,
+          Math.min(videoMeta.duration, el.currentTime + deltaFrames / 30)
+        ).toFixed(3)
+      );
+      el.currentTime = nextSec;
+      setVideoCurrentTime(nextSec);
+    },
+    [videoMeta]
+  );
+
+  const handleVideoSetIn = useCallback(() => {
+    const current = videoRef.current?.currentTime ?? videoCurrentTime;
+    const clamped = Number(
+      Math.max(0, Math.min(current, trimEndSec - MIN_TRIM_GAP)).toFixed(2)
+    );
+    setTrimStartSec(clamped);
+  }, [trimEndSec, videoCurrentTime]);
+
+  const handleVideoSetOut = useCallback(() => {
+    if (!videoMeta) {
+      return;
+    }
+    const current = videoRef.current?.currentTime ?? videoCurrentTime;
+    const clamped = Number(
+      Math.min(
+        videoMeta.duration,
+        Math.max(current, trimStartSec + MIN_TRIM_GAP)
+      ).toFixed(2)
+    );
+    setTrimEndSec(clamped);
+  }, [trimStartSec, videoCurrentTime, videoMeta]);
+
+  const isLandscapeMedia =
+    mediaKind === "photo"
+      ? encodedPhoto
+        ? encodedPhoto.width > encodedPhoto.height
+        : photoMeta
+          ? photoMeta.width > photoMeta.height
+          : false
+      : orientation === "landscape"
+        ? true
+        : orientation === "portrait"
+          ? false
+          : videoMeta
+            ? videoMeta.width > videoMeta.height
+            : false;
+
+  const handleOpenLightbox = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("statushd:dismiss-tooltips"));
+    }
+    if (mediaKind === "video") {
+      const el = videoRef.current;
+      const startTime = el?.currentTime ?? videoCurrentTime;
+      const wasPlaying = Boolean(el && !el.paused);
+      if (el && !el.paused) {
+        el.pause();
+      }
+      setLightboxVideoInit({ time: startTime, autoPlay: wasPlaying });
+    }
+    setLightboxOpen(true);
+
+    if (typeof document === "undefined" || typeof window === "undefined") {
+      return;
+    }
+
+    const isMobileLike =
+      window.matchMedia("(pointer: coarse)").matches ||
+      window.innerWidth < 1024;
+    const rootEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const lockLandscapeIfNeeded = () => {
+      if (!isMobileLike || !isLandscapeMedia) {
+        return;
+      }
+      try {
+        const scrOrientation = screen.orientation as ScreenOrientation & {
+          lock?: (mode: string) => Promise<void>;
+        };
+        void scrOrientation?.lock?.("landscape")?.catch(() => {});
+      } catch {
+      }
+    };
+
+    try {
+      if (!document.fullscreenElement) {
+        if (typeof rootEl.requestFullscreen === "function") {
+          void rootEl
+            .requestFullscreen()
+            .then(lockLandscapeIfNeeded)
+            .catch(() => {});
+        } else if (typeof rootEl.webkitRequestFullscreen === "function") {
+          void Promise.resolve(rootEl.webkitRequestFullscreen())
+            .then(lockLandscapeIfNeeded)
+            .catch(() => {});
+        }
+      } else {
+        lockLandscapeIfNeeded();
+      }
+    } catch {
+    }
+  }, [isLandscapeMedia, mediaKind, videoCurrentTime]);
+
+  const handleCloseLightbox = useCallback((resumeVideoSec?: number) => {
+    setLightboxOpen(false);
+    if (typeof resumeVideoSec === "number" && Number.isFinite(resumeVideoSec)) {
+      setVideoCurrentTime(resumeVideoSec);
+      if (videoRef.current) {
+        videoRef.current.currentTime = resumeVideoSec;
+      }
+    }
+  }, []);
+
+  const triggerDownload = useCallback((url: string, fileName: string) => {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }, []);
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
@@ -533,9 +738,7 @@ export function MediaStudio({
           target.tagName === "TEXTAREA" ||
           target.isContentEditable);
 
-      if (event.key === "Escape" && stageExpanded) {
-        event.preventDefault();
-        setStageExpanded(false);
+      if (lightboxOpen) {
         return;
       }
 
@@ -559,15 +762,70 @@ export function MediaStudio({
         return;
       }
 
-      if (!inInput && event.key.toLowerCase() === "f" && file) {
+      if (inInput || !file) {
+        return;
+      }
+
+      const lower = event.key.toLowerCase();
+
+      if (lower === "f") {
         event.preventDefault();
-        setStageExpanded((prev) => !prev);
+        handleOpenLightbox();
+        return;
+      }
+
+      if (mediaKind === "photo") {
+        if (event.key === "0") {
+          event.preventDefault();
+          resetViewport();
+        } else if (event.key === "1") {
+          event.preventDefault();
+          applyZoom(2);
+        }
+        return;
+      }
+
+      if (mediaKind === "video" && stageTab === "original" && !processingVideo) {
+        if (event.key === " ") {
+          event.preventDefault();
+          handleVideoTogglePlay();
+        } else if (event.key === ",") {
+          event.preventDefault();
+          handleVideoStepFrame(-1);
+        } else if (event.key === ".") {
+          event.preventDefault();
+          handleVideoStepFrame(1);
+        } else if (lower === "i") {
+          event.preventDefault();
+          handleVideoSetIn();
+        } else if (lower === "o") {
+          event.preventDefault();
+          handleVideoSetOut();
+        } else if (lower === "m") {
+          event.preventDefault();
+          setVideoMuted((prev) => !prev);
+        }
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [file, handleRedo, handleUndo, mediaKind, stageExpanded]);
+  }, [
+    applyZoom,
+    file,
+    handleOpenLightbox,
+    handleRedo,
+    handleUndo,
+    handleVideoSetIn,
+    handleVideoSetOut,
+    handleVideoStepFrame,
+    handleVideoTogglePlay,
+    lightboxOpen,
+    mediaKind,
+    processingVideo,
+    resetViewport,
+    stageTab,
+  ]);
 
   useEffect(() => {
     if (mediaKind !== "photo" || !file || !photoMeta) {
@@ -599,9 +857,13 @@ export function MediaStudio({
         revokeEncodedPhotoUrls(encodedPhotoRef.current);
         setEncodedPhoto(nextEncoded);
         setOutputBatchId((prev) => prev + 1);
-      } catch {
+      } catch (error) {
         if (photoRunIdRef.current === runId) {
-          setErrorMessage(t.errorPhotoFailed);
+          setErrorMessage(
+            isFileAccessExpiredError(error)
+              ? t.errorFileExpired
+              : t.errorPhotoFailed
+          );
         }
       } finally {
         if (photoRunIdRef.current === runId) {
@@ -618,16 +880,21 @@ export function MediaStudio({
     photoAdvanced,
     photoMeta,
     presetId,
+    t.errorFileExpired,
     t.errorPhotoFailed,
   ]);
 
   const handlePresetChange = (nextPreset: PresetId) => {
     setPresetId(nextPreset);
-    setVideoAdvanced(getPresetDefaults(nextPreset));
+    setVideoAdvanced({
+      ...getPresetDefaults(nextPreset),
+      cropOffset: videoAdvanced.cropOffset,
+    });
     const nextPhotoAdv: PhotoAdvancedSettings = {
       ...getPhotoPresetDefaults(nextPreset),
       rotation: photoAdvanced.rotation,
       flipHorizontal: photoAdvanced.flipHorizontal,
+      cropOffset: photoAdvanced.cropOffset,
     };
     setPhotoAdvanced(nextPhotoAdv);
     if (mediaKind === "photo") {
@@ -642,26 +909,32 @@ export function MediaStudio({
   const handleOrientationChange = (nextOrientation: OrientationMode) => {
     setOrientation(nextOrientation);
     resetViewport();
+    if (nextOrientation === "auto") {
+      setVideoAdvanced((prev) => ({ ...prev, cropOffset: 0 }));
+    }
     if (mediaKind === "photo") {
+      const nextPhotoAdv =
+        nextOrientation === "auto"
+          ? { ...photoAdvanced, cropOffset: 0 }
+          : photoAdvanced;
+      setPhotoAdvanced(nextPhotoAdv);
       recordPhotoHistory({
         presetId,
         orientation: nextOrientation,
-        advanced: photoAdvanced,
+        advanced: nextPhotoAdv,
       });
     }
   };
 
   const handlePhotoAdvancedChange = (next: PhotoAdvancedSettings) => {
     setPhotoAdvanced(next);
-    recordPhotoHistory(
-      { presetId, orientation, advanced: next },
-      true
-    );
+    recordPhotoHistory({ presetId, orientation, advanced: next }, true);
   };
 
   const handleRotatePhoto = () => {
-    const nextRotation = (((photoAdvanced.rotation + 90) % 360) as PhotoRotation);
+    const nextRotation = ((photoAdvanced.rotation + 90) % 360) as PhotoRotation;
     const next = { ...photoAdvanced, rotation: nextRotation };
+    setRotateTick((prev) => prev + 1);
     setPhotoAdvanced(next);
     resetViewport();
     recordPhotoHistory({ presetId, orientation, advanced: next });
@@ -684,29 +957,6 @@ export function MediaStudio({
       recordPhotoHistory({ presetId, orientation, advanced: next });
     } else {
       setVideoAdvanced(getPresetDefaults(presetId));
-    }
-  };
-
-  const handleVideoTogglePlay = () => {
-    const el = videoRef.current;
-    if (!el) {
-      return;
-    }
-    if (el.paused) {
-      if (el.currentTime < trimStartSec || el.currentTime >= trimEndSec - 0.1) {
-        el.currentTime = trimStartSec;
-      }
-      void el.play().catch(() => {});
-    } else {
-      el.pause();
-    }
-  };
-
-  const handleVideoSeek = (sec: number) => {
-    const el = videoRef.current;
-    setVideoCurrentTime(sec);
-    if (el) {
-      el.currentTime = sec;
     }
   };
 
@@ -755,6 +1005,8 @@ export function MediaStudio({
         error.message.startsWith("UNSUPPORTED_VIDEO_CODEC")
       ) {
         setErrorMessage(t.errorUnsupportedCodec);
+      } else if (isFileAccessExpiredError(error)) {
+        setErrorMessage(t.errorFileExpired);
       } else {
         console.error("Video optimization failed:", error);
         setErrorMessage(t.errorEncodeFailed);
@@ -767,15 +1019,6 @@ export function MediaStudio({
 
   const handleCancel = () => {
     abortRef.current?.abort();
-  };
-
-  const triggerDownload = (url: string, fileName: string) => {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
   };
 
   const triggerShare = async (
@@ -876,22 +1119,32 @@ export function MediaStudio({
     photoViewMode === "split" ? 0 : photoViewMode === "result" ? 1 : 2;
   const zoomPercentLabel =
     zoom <= 1.001 ? t.zoomFitLabel : `${Math.round(zoom * 100)}%`;
+  const useVideoCropPreview =
+    mediaKind === "video" &&
+    stageTab === "original" &&
+    orientation !== "auto";
+  const videoCropRatio = orientation === "portrait" ? 9 / 16 : 16 / 9;
+  const videoCropPosPct =
+    (Math.max(-100, Math.min(100, videoAdvanced.cropOffset)) + 100) / 2;
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-(--surface-canvas) text-(--ink-primary)">
-      {!stageExpanded ? (
-        <header className="border-b border-(--border-hairline) px-5 sm:px-8">
-          <div className="mx-auto flex h-13 max-w-400 items-center justify-between gap-4">
+      <header className="border-b border-(--border-hairline) px-4 sm:px-6 lg:px-8">
+        <div className="flex h-13 w-full items-center justify-between gap-4">
             {hasMedia ? (
               <button
                 type="button"
                 disabled={processingVideo}
                 onClick={handleClearMedia}
-                title={t.closeFile}
-                className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60"
+                aria-label={`${BRAND.name} — ${t.closeFile}`}
+                className={`flex min-w-0 items-center gap-2.5 text-left ${
+                  processingVideo
+                    ? "cursor-not-allowed opacity-60"
+                    : "cursor-pointer"
+                }`}
               >
                 <BrandMark size={25} />
-                <span className="flex items-baseline gap-1 text-lg leading-none tracking-tight text-(--ink-primary)">
+                <span className="flex items-baseline gap-1 text-lg/none tracking-tight text-(--ink-primary)">
                   <span className="font-display font-medium">
                     {BRAND.wordmarkPrimary}
                   </span>
@@ -903,7 +1156,7 @@ export function MediaStudio({
             ) : (
               <div className="flex min-w-0 items-center gap-2.5">
                 <BrandMark size={25} />
-                <span className="flex items-baseline gap-1 text-lg leading-none tracking-tight text-(--ink-primary)">
+                <span className="flex items-baseline gap-1 text-lg/none tracking-tight text-(--ink-primary)">
                   <span className="font-display font-medium">
                     {BRAND.wordmarkPrimary}
                   </span>
@@ -936,21 +1189,25 @@ export function MediaStudio({
                   type="button"
                   disabled={processingVideo}
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-(--border-hairline) px-3 py-1 text-xs font-medium text-(--ink-primary) hover:border-(--border-strong) disabled:opacity-50"
+                  className="group inline-flex items-center gap-1.5 rounded-full border border-(--border-hairline) px-3 py-1 text-xs font-medium text-(--ink-primary) hover:border-(--border-strong) disabled:opacity-50"
                 >
-                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  <RefreshCw
+                    className="icon-nudge-cw h-3 w-3"
+                    aria-hidden="true"
+                  />
                   <span>{t.changeFile}</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={processingVideo}
-                  onClick={handleClearMedia}
-                  aria-label={t.closeFile}
-                  title={t.closeFile}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-(--border-hairline) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:opacity-50"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
+                <Tooltip label={t.closeFile} side="bottom">
+                  <button
+                    type="button"
+                    disabled={processingVideo}
+                    onClick={handleClearMedia}
+                    aria-label={t.closeFile}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-(--border-hairline) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:opacity-50"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </Tooltip>
               </div>
             ) : null}
 
@@ -986,9 +1243,8 @@ export function MediaStudio({
                 );
               })}
             </div>
-          </div>
-        </header>
-      ) : null}
+        </div>
+      </header>
 
       <input
         ref={fileInputRef}
@@ -1007,13 +1263,13 @@ export function MediaStudio({
       />
 
       {!hasMedia ? (
-        <main className="mx-auto flex w-full max-w-400 flex-1 flex-col items-center justify-center px-5 py-12 sm:px-8 sm:py-16">
+        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center px-4 py-10 sm:px-8 sm:py-16">
           <div className="reveal-up w-full max-w-2xl space-y-8 text-center">
             <div className="space-y-3">
-              <h1 className="font-display text-4xl leading-[1.08] font-medium tracking-tight text-(--ink-primary) sm:text-5xl">
+              <h1 className="font-display text-4xl/[1.08] font-medium tracking-tight text-(--ink-primary) sm:text-5xl/[1.08]">
                 {t.heroTitle}
               </h1>
-              <p className="mx-auto max-w-lg text-sm leading-relaxed text-(--ink-secondary) sm:text-base">
+              <p className="mx-auto max-w-lg text-sm/relaxed text-(--ink-secondary) sm:text-base/relaxed">
                 {t.tagline}
               </p>
             </div>
@@ -1040,7 +1296,9 @@ export function MediaStudio({
               }`}
             >
               <Upload
-                className="mb-4 h-6 w-6 text-(--accent)"
+                className={`icon-lift mb-4 h-6 w-6 text-(--accent) ${
+                  draggingOver ? "-translate-y-1 scale-105" : ""
+                }`}
                 aria-hidden="true"
               />
               <span className="text-sm font-semibold text-(--ink-primary)">
@@ -1077,262 +1335,316 @@ export function MediaStudio({
           </div>
         </main>
       ) : (
-        <main
-          className={
-            stageExpanded
-              ? "fixed inset-0 z-50 flex flex-col bg-(--surface-canvas)"
-              : "mx-auto grid w-full max-w-400 flex-1 lg:grid-cols-[minmax(0,1fr)_340px]"
-          }
-        >
-          <section
-            className={`studio-stage-grid flex flex-col justify-between ${
-              stageExpanded
-                ? "h-dvh w-full"
-                : "min-h-104 lg:h-[calc(100dvh-3.25rem)]"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-(--border-hairline) bg-(--surface-canvas)/90 px-4 py-2 backdrop-blur-xs sm:px-5">
-              <div className="flex min-w-0 items-center gap-2 md:hidden">
-                <span className="max-w-36 truncate text-xs font-medium text-(--ink-primary)">
-                  {activeFileName}
+        <main className="reveal-soft grid w-full flex-1 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
+          <section className="studio-stage-grid flex min-h-104 flex-col justify-between lg:h-[calc(100dvh-3.25rem)]">
+            <div className="border-b border-(--border-hairline) bg-(--surface-canvas)">
+              <div className="flex items-center justify-between gap-2 border-b border-(--border-hairline) px-4 py-2 md:hidden">
+                <span className="inline-flex min-w-0 items-center gap-1.5 text-xs">
+                  {mediaKind === "photo" ? (
+                    <ImageIcon
+                      className="h-3.5 w-3.5 shrink-0 text-(--accent)"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Film
+                      className="h-3.5 w-3.5 shrink-0 text-(--accent)"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="truncate font-medium text-(--ink-primary)">
+                    {activeFileName}
+                  </span>
                 </span>
-                <button
-                  type="button"
-                  disabled={processingVideo}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-(--accent) disabled:opacity-50"
-                >
-                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                  <span>{t.changeFile}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={processingVideo}
-                  onClick={handleClearMedia}
-                  aria-label={t.closeFile}
-                  title={t.closeFile}
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-(--border-hairline) text-(--ink-secondary)"
-                >
-                  <X className="h-3 w-3" aria-hidden="true" />
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={processingVideo}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="group inline-flex items-center gap-1 rounded-full border border-(--border-hairline) px-2.5 py-1 text-xs font-medium text-(--ink-primary) disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className="icon-nudge-cw h-3 w-3"
+                      aria-hidden="true"
+                    />
+                    <span>{t.changeFile}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={processingVideo}
+                    onClick={handleClearMedia}
+                    aria-label={t.closeFile}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-(--border-hairline) text-(--ink-secondary) disabled:opacity-50"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
 
-              {mediaKind === "photo" ? (
-                <>
-                  <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-                    <span
-                      aria-hidden="true"
-                      className="segment-indicator"
-                      style={{
-                        width: "calc((100% - 4px) / 3)",
-                        transform: `translateX(${photoViewIndex * 100}%)`,
-                      }}
-                    />
-                    {(["split", "result", "original"] as const).map((mode) => (
-                      <label
-                        key={mode}
-                        className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2.5 py-1 text-[0.72rem] font-medium text-(--ink-secondary) hover:text-(--ink-primary)"
-                      >
-                        <input
-                          type="radio"
-                          name="photo-view-mode"
-                          value={mode}
-                          checked={photoViewMode === mode}
-                          onChange={() => setPhotoViewMode(mode)}
-                          className="sr-only"
-                        />
-                        <span>
-                          {mode === "split"
-                            ? t.stageSplit
-                            : mode === "result"
-                              ? t.stageResult
-                              : t.stageOriginal}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={handleRotatePhoto}
-                      aria-label={t.rotateLabel}
-                      title={t.rotateLabel}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary)"
-                    >
-                      <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleFlipPhoto}
-                      aria-label={t.flipLabel}
-                      aria-pressed={photoAdvanced.flipHorizontal}
-                      title={t.flipLabel}
-                      className={`inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors ${
-                        photoAdvanced.flipHorizontal
-                          ? "border-(--accent) bg-(--accent-wash) text-(--accent)"
-                          : "border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary)"
-                      }`}
-                    >
-                      <FlipHorizontal2
-                        className="h-3.5 w-3.5"
+              <div
+                className={
+                  mediaKind === "photo"
+                    ? "flex flex-col gap-2 px-3.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+                    : "flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 sm:px-5"
+                }
+              >
+                {mediaKind === "photo" ? (
+                  <>
+                    <div className="segment-track w-full grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5 sm:w-auto">
+                      <span
                         aria-hidden="true"
+                        className="segment-indicator"
+                        style={{
+                          width: "calc((100% - 4px) / 3)",
+                          transform: `translateX(${photoViewIndex * 100}%)`,
+                        }}
                       />
-                    </button>
+                      {(["split", "result", "original"] as const).map((mode) => (
+                        <label
+                          key={mode}
+                          className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2.5 py-1 text-[0.72rem] font-medium text-(--ink-secondary) hover:text-(--ink-primary)"
+                        >
+                          <input
+                            type="radio"
+                            name="photo-view-mode"
+                            value={mode}
+                            checked={photoViewMode === mode}
+                            onChange={() => setPhotoViewMode(mode)}
+                            className="sr-only"
+                          />
+                          <span>
+                            {mode === "split"
+                              ? t.stageSplit
+                              : mode === "result"
+                                ? t.stageResult
+                                : t.stageOriginal}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
 
-                    <span
-                      aria-hidden="true"
-                      className="mx-1 h-4 w-px bg-(--border-hairline)"
-                    />
-
-                    <button
-                      type="button"
-                      disabled={!canUndo}
-                      onClick={handleUndo}
-                      aria-label={t.undoLabel}
-                      title={`${t.undoLabel} (Ctrl+Z)`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canRedo}
-                      onClick={handleRedo}
-                      aria-label={t.redoLabel}
-                      title={`${t.redoLabel} (Ctrl+Shift+Z)`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {photoMeta && encodedPhoto ? (
-                      <span className="font-mono-tech hidden text-[0.7rem] text-(--ink-secondary) sm:inline">
-                        {photoMeta.width}×{photoMeta.height} →{" "}
-                        <span className="text-(--ink-primary)">
-                          {encodedPhoto.width}×{encodedPhoto.height}
-                        </span>{" "}
-                        · {t.photoFormatLabels[photoAdvanced.format]} Q
-                        {encodedPhoto.qualityUsed}
-                      </span>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={() => setStageExpanded((prev) => !prev)}
-                      aria-label={
-                        stageExpanded
-                          ? t.fullscreenExitLabel
-                          : t.fullscreenEnterLabel
-                      }
-                      title={
-                        stageExpanded
-                          ? `${t.fullscreenExitLabel} (Esc)`
-                          : `${t.fullscreenEnterLabel} (F)`
-                      }
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary)"
-                    >
-                      {stageExpanded ? (
-                        <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  {segments.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <div className="segment-track grid-cols-2 rounded-lg bg-(--surface-recessed) p-0.5">
-                        <span
-                          aria-hidden="true"
-                          className="segment-indicator"
-                          style={{
-                            width: "calc((100% - 4px) / 2)",
-                            transform: `translateX(${stageTab === "result" ? 100 : 0}%)`,
-                          }}
-                        />
-                        {(["original", "result"] as const).map((tab) => (
-                          <label
-                            key={tab}
-                            className="segment-option flex cursor-pointer items-center justify-center rounded-md px-3 py-1 text-xs font-medium text-(--ink-secondary)"
+                    <div className="flex w-full items-center justify-between sm:w-auto sm:justify-start sm:gap-1">
+                      <div className="flex items-center gap-1">
+                        <Tooltip label={t.rotateLabel} side="bottom">
+                          <button
+                            type="button"
+                            onClick={handleRotatePhoto}
+                            aria-label={t.rotateLabel}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) sm:h-7 sm:w-7"
                           >
-                            <input
-                              type="radio"
-                              name="stage-tab"
-                              value={tab}
-                              checked={stageTab === tab}
-                              onChange={() => setStageTab(tab)}
-                              className="sr-only"
+                            <RotateCw
+                              style={{
+                                transform: `rotate(${rotateTick * 90}deg)`,
+                              }}
+                              className="h-3.5 w-3.5 transition-transform"
+                              aria-hidden="true"
                             />
-                            <span>
-                              {tab === "original"
-                                ? t.stageOriginal
-                                : t.stageResult}
-                            </span>
-                          </label>
-                        ))}
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip label={t.flipLabel} side="bottom">
+                          <button
+                            type="button"
+                            onClick={handleFlipPhoto}
+                            aria-label={t.flipLabel}
+                            aria-pressed={photoAdvanced.flipHorizontal}
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors sm:h-7 sm:w-7 ${
+                              photoAdvanced.flipHorizontal
+                                ? "border-(--accent) bg-(--accent-wash) text-(--accent)"
+                                : "border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary)"
+                            }`}
+                          >
+                            <FlipHorizontal2
+                              className={`h-3.5 w-3.5 transition-transform ${
+                                photoAdvanced.flipHorizontal
+                                  ? "-scale-x-100"
+                                  : ""
+                              }`}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </Tooltip>
                       </div>
 
-                      {stageTab === "result" && segments.length > 1 ? (
-                        <div className="flex flex-wrap items-center gap-1">
-                          {segments.map((seg, idx) => (
-                            <button
-                              key={seg.fileName}
-                              type="button"
-                              onClick={() => setActiveClipIndex(idx)}
-                              className={`font-mono-tech rounded-md px-2.5 py-1 text-[0.72rem] font-medium ${
-                                idx === activeClipIndex
-                                  ? "bg-(--ink-primary) text-(--surface-canvas)"
-                                  : "bg-(--surface-recessed) text-(--ink-secondary) hover:text-(--ink-primary)"
-                              }`}
+                      <span
+                        aria-hidden="true"
+                        className="mx-1 hidden h-4 w-px bg-(--border-hairline) sm:inline-block"
+                      />
+
+                      <div className="flex items-center gap-1">
+                        <Tooltip
+                          label={t.undoLabel}
+                          shortcut="Ctrl+Z"
+                          side="bottom"
+                          disabled={!canUndo}
+                        >
+                          <button
+                            type="button"
+                            disabled={!canUndo}
+                            onClick={handleUndo}
+                            aria-label={t.undoLabel}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
+                          >
+                            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip
+                          label={t.redoLabel}
+                          shortcut="Ctrl+Shift+Z"
+                          side="bottom"
+                          disabled={!canRedo}
+                        >
+                          <button
+                            type="button"
+                            disabled={!canRedo}
+                            onClick={handleRedo}
+                            aria-label={t.redoLabel}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:cursor-not-allowed disabled:opacity-35 sm:h-7 sm:w-7"
+                          >
+                            <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip
+                          label={t.fullscreenEnterLabel}
+                          shortcut="F"
+                          side="bottom"
+                        >
+                          <button
+                            type="button"
+                            onClick={handleOpenLightbox}
+                            aria-label={t.fullscreenEnterLabel}
+                            className="group inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) sm:hidden"
+                          >
+                            <Maximize2
+                              className="icon-expand h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </Tooltip>
+                      </div>
+                    </div>
+
+                    <div className="hidden items-center gap-1.5 sm:flex">
+                      {photoMeta && encodedPhoto ? (
+                        <span className="font-mono-tech mr-1 text-[0.7rem] text-(--ink-secondary)">
+                          {photoMeta.width}×{photoMeta.height} →{" "}
+                          <span className="text-(--ink-primary)">
+                            {encodedPhoto.width}×{encodedPhoto.height}
+                          </span>{" "}
+                          · {t.photoFormatLabels[photoAdvanced.format]} Q
+                          {encodedPhoto.qualityUsed}
+                        </span>
+                      ) : null}
+
+                      <Tooltip
+                        label={t.fullscreenEnterLabel}
+                        shortcut="F"
+                        side="bottom"
+                      >
+                        <button
+                          type="button"
+                          onClick={handleOpenLightbox}
+                          aria-label={t.fullscreenEnterLabel}
+                          className="group inline-flex h-7 w-7 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary)"
+                        >
+                          <Maximize2
+                            className="icon-expand h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </Tooltip>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {segments.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="segment-track grid-cols-2 rounded-lg bg-(--surface-recessed) p-0.5">
+                          <span
+                            aria-hidden="true"
+                            className="segment-indicator"
+                            style={{
+                              width: "calc((100% - 4px) / 2)",
+                              transform: `translateX(${stageTab === "result" ? 100 : 0}%)`,
+                            }}
+                          />
+                          {(["original", "result"] as const).map((tab) => (
+                            <label
+                              key={tab}
+                              className="segment-option flex cursor-pointer items-center justify-center rounded-md px-3 py-1 text-xs font-medium text-(--ink-secondary)"
                             >
-                              {t.partLabel(idx + 1, segments.length)}
-                            </button>
+                              <input
+                                type="radio"
+                                name="stage-tab"
+                                value={tab}
+                                checked={stageTab === tab}
+                                onChange={() => setStageTab(tab)}
+                                className="sr-only"
+                              />
+                              <span>
+                                {tab === "original"
+                                  ? t.stageOriginal
+                                  : t.stageResult}
+                              </span>
+                            </label>
                           ))}
                         </div>
-                      ) : null}
-                    </div>
-                  ) : videoMeta ? (
-                    <span className="font-mono-tech text-xs text-(--ink-secondary)">
-                      {videoMeta.width}×{videoMeta.height} ·{" "}
-                      {formatBytes(videoMeta.sizeBytes)}
-                    </span>
-                  ) : null}
 
-                  <div className="flex items-center gap-2">
-                    {videoMeta ? (
-                      <span className="font-mono-tech hidden text-[0.72rem] text-(--ink-secondary) sm:inline">
-                        {estimatedClipCount} {t.clipsUnit}
+                        {stageTab === "result" && segments.length > 1 ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {segments.map((seg, idx) => (
+                              <button
+                                key={seg.fileName}
+                                type="button"
+                                onClick={() => setActiveClipIndex(idx)}
+                                className={`font-mono-tech rounded-md px-2.5 py-1 text-[0.72rem] font-medium ${
+                                  idx === activeClipIndex
+                                    ? "bg-(--ink-primary) text-(--surface-canvas)"
+                                    : "bg-(--surface-recessed) text-(--ink-secondary) hover:text-(--ink-primary)"
+                                }`}
+                              >
+                                {t.partLabel(idx + 1, segments.length)}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : videoMeta ? (
+                      <span className="font-mono-tech text-xs text-(--ink-secondary)">
+                        {videoMeta.width}×{videoMeta.height} ·{" "}
+                        {formatBytes(videoMeta.sizeBytes)}
                       </span>
                     ) : null}
-                    <button
-                      type="button"
-                      onClick={() => setStageExpanded((prev) => !prev)}
-                      aria-label={
-                        stageExpanded
-                          ? t.fullscreenExitLabel
-                          : t.fullscreenEnterLabel
-                      }
-                      title={
-                        stageExpanded
-                          ? `${t.fullscreenExitLabel} (Esc)`
-                          : `${t.fullscreenEnterLabel} (F)`
-                      }
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary)"
-                    >
-                      {stageExpanded ? (
-                        <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
-                </>
-              )}
+
+                    <div className="flex items-center gap-1.5">
+                      {videoMeta ? (
+                        <span className="font-mono-tech mr-1 text-[0.72rem] text-(--ink-secondary)">
+                          {estimatedClipCount} {t.clipsUnit}
+                        </span>
+                      ) : null}
+
+                      <Tooltip
+                        label={t.fullscreenEnterLabel}
+                        shortcut="F"
+                        side="bottom"
+                      >
+                        <button
+                          type="button"
+                          onClick={handleOpenLightbox}
+                          aria-label={t.fullscreenEnterLabel}
+                          className="group inline-flex h-8 w-8 items-center justify-center rounded-md border border-(--border-hairline) bg-(--surface-canvas) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) sm:h-7 sm:w-7"
+                        >
+                          <Maximize2
+                            className="icon-expand h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </Tooltip>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
 
             {mediaKind === "photo" && previewUrl && photoMeta ? (
@@ -1347,64 +1659,90 @@ export function MediaStudio({
                 viewMode={photoViewMode}
                 zoom={zoom}
                 pan={pan}
-                expanded={stageExpanded}
+                expanded={false}
                 onPanChange={setPan}
                 onZoomStep={handleZoomStep}
+                onZoomChange={applyZoom}
               />
             ) : mediaKind === "video" && previewUrl && videoMeta ? (
               <div className="flex w-full flex-1 items-center justify-center p-3 sm:p-4">
-                <video
-                  ref={videoRef}
-                  key={
-                    stageTab === "result" && activeSegment
-                      ? activeSegment.objectUrl
-                      : previewUrl
-                  }
-                  src={
-                    stageTab === "result" && activeSegment
-                      ? activeSegment.objectUrl
-                      : previewUrl
-                  }
-                  controls={stageTab === "result"}
-                  playsInline
-                  preload="metadata"
-                  onClick={() => {
-                    if (stageTab === "original") {
-                      handleVideoTogglePlay();
-                    }
-                  }}
-                  onPlay={() => setVideoPlaying(true)}
-                  onPause={() => setVideoPlaying(false)}
-                  onTimeUpdate={(event) => {
-                    const current = event.currentTarget.currentTime;
-                    setVideoCurrentTime(current);
-                    if (
-                      stageTab === "original" &&
-                      !event.currentTarget.paused &&
-                      current >= trimEndSec
-                    ) {
-                      event.currentTarget.pause();
-                      event.currentTarget.currentTime = trimStartSec;
-                      setVideoCurrentTime(trimStartSec);
-                    }
-                  }}
+                <div
                   style={
-                    stageTab === "original" && videoCssFilter !== "none"
-                      ? { filter: videoCssFilter }
+                    useVideoCropPreview
+                      ? ({ "--crop-ratio": String(videoCropRatio) } as CSSProperties)
                       : undefined
                   }
-                  className={`max-w-full bg-[#0e0d0c] object-contain ${
-                    stageExpanded
-                      ? "max-h-[calc(100dvh-10rem)]"
-                      : "max-h-[58dvh] lg:max-h-[calc(100dvh-13.5rem)]"
-                  } ${stageTab === "original" ? "cursor-pointer" : ""}`}
-                />
+                  className={
+                    useVideoCropPreview
+                      ? "video-crop-stage relative overflow-hidden bg-[#0e0d0c]"
+                      : "contents"
+                  }
+                >
+                  <video
+                    ref={videoRef}
+                    key={
+                      stageTab === "result" && activeSegment
+                        ? activeSegment.objectUrl
+                        : previewUrl
+                    }
+                    src={
+                      stageTab === "result" && activeSegment
+                        ? activeSegment.objectUrl
+                        : previewUrl
+                    }
+                    muted={stageTab === "original" ? videoMuted : false}
+                    controls={stageTab === "result"}
+                    playsInline
+                    preload="metadata"
+                    onClick={() => {
+                      if (stageTab === "original") {
+                        handleVideoTogglePlay();
+                      }
+                    }}
+                    onPlay={() => setVideoPlaying(true)}
+                    onPause={() => setVideoPlaying(false)}
+                    onTimeUpdate={(event) => {
+                      const current = event.currentTarget.currentTime;
+                      setVideoCurrentTime(current);
+                      if (
+                        stageTab === "original" &&
+                        !event.currentTarget.paused &&
+                        current >= trimEndSec
+                      ) {
+                        if (loopSelection) {
+                          event.currentTarget.currentTime = trimStartSec;
+                          setVideoCurrentTime(trimStartSec);
+                        } else {
+                          event.currentTarget.pause();
+                          event.currentTarget.currentTime = trimStartSec;
+                          setVideoCurrentTime(trimStartSec);
+                        }
+                      }
+                    }}
+                    style={{
+                      objectPosition: useVideoCropPreview
+                        ? `${videoCropPosPct}% ${videoCropPosPct}%`
+                        : undefined,
+                      filter:
+                        stageTab === "original" && videoCssFilter !== "none"
+                          ? videoCssFilter
+                          : undefined,
+                    }}
+                    className={
+                      useVideoCropPreview
+                        ? "absolute inset-0 h-full w-full cursor-pointer object-cover"
+                        : `max-h-[52svh] max-w-full bg-[#0e0d0c] object-contain lg:max-h-[calc(100dvh-15rem)] ${
+                            stageTab === "original" ? "cursor-pointer" : ""
+                          }`
+                    }
+                  />
+                </div>
               </div>
             ) : null}
 
             {mediaKind === "photo" && photoMeta ? (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-(--border-hairline) bg-(--surface-canvas) px-4 py-2.5 sm:px-5">
-                <div className="font-mono-tech flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-(--border-hairline) bg-(--surface-canvas) px-3.5 py-2.5 sm:px-5">
+                <div className="font-mono-tech flex flex-wrap items-center gap-1.5 text-xs sm:gap-2">
                   <span className="text-(--ink-secondary)">
                     {formatBytes(photoMeta.sizeBytes)}
                   </span>
@@ -1429,49 +1767,63 @@ export function MediaStudio({
                   ) : null}
                 </div>
 
-                <div className="flex items-center gap-1 rounded-full border border-(--border-hairline) bg-(--surface-panel) p-0.5">
-                  <button
-                    type="button"
-                    disabled={zoom <= 1.001}
-                    onClick={() => handleZoomStep(-0.5)}
-                    aria-label={t.zoomOutLabel}
-                    title={t.zoomOutLabel}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-canvas) hover:text-(--ink-primary) disabled:opacity-35"
-                  >
-                    <Minus className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCycleZoom}
-                    title={t.zoomInLabel}
-                    className="font-mono-tech min-w-12 rounded-full px-2 py-0.5 text-[0.7rem] font-medium text-(--ink-primary) hover:bg-(--surface-canvas)"
-                  >
-                    {zoomPercentLabel}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={zoom >= 4}
-                    onClick={() => handleZoomStep(0.5)}
-                    aria-label={t.zoomInLabel}
-                    title={t.zoomInLabel}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-canvas) hover:text-(--ink-primary) disabled:opacity-35"
-                  >
-                    <Plus className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                  {zoom > 1.001 ? (
-                    <button
-                      type="button"
-                      onClick={resetViewport}
-                      aria-label={t.resetViewLabel}
-                      title={t.resetViewLabel}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-(--accent) hover:bg-(--surface-canvas)"
-                    >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  ) : null}
-                </div>
-
                 <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-0.5 rounded-full border border-(--border-hairline) bg-(--surface-panel) p-0.5">
+                    <Tooltip
+                      label={t.zoomOutLabel}
+                      side="top"
+                      disabled={zoom <= 1.001}
+                    >
+                      <button
+                        type="button"
+                        disabled={zoom <= 1.001}
+                        onClick={() => handleZoomStep(-0.5)}
+                        aria-label={t.zoomOutLabel}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-canvas) hover:text-(--ink-primary) disabled:opacity-35"
+                      >
+                        <Minus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+
+                    <Tooltip label={t.shortcutCycleZoom} side="top">
+                      <button
+                        type="button"
+                        onClick={handleCycleZoom}
+                        className="font-mono-tech min-w-11 rounded-full px-1.5 py-0.5 text-[0.7rem] font-medium text-(--ink-primary) hover:bg-(--surface-canvas)"
+                      >
+                        {zoomPercentLabel}
+                      </button>
+                    </Tooltip>
+
+                    <Tooltip label={t.zoomInLabel} side="top" disabled={zoom >= 4}>
+                      <button
+                        type="button"
+                        disabled={zoom >= 4}
+                        onClick={() => handleZoomStep(0.5)}
+                        aria-label={t.zoomInLabel}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-canvas) hover:text-(--ink-primary) disabled:opacity-35"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+
+                    {zoom > 1.001 ? (
+                      <Tooltip label={t.resetViewLabel} shortcut="0" side="top">
+                        <button
+                          type="button"
+                          onClick={resetViewport}
+                          aria-label={t.resetViewLabel}
+                          className="group inline-flex h-6 w-6 items-center justify-center rounded-full text-(--accent) hover:bg-(--surface-canvas)"
+                        >
+                          <RotateCcw
+                            className="icon-nudge-ccw h-3 w-3"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </Tooltip>
+                    ) : null}
+                  </div>
+
                   {canShareFiles && encodedPhoto ? (
                     <button
                       type="button"
@@ -1489,37 +1841,22 @@ export function MediaStudio({
                       <span>{t.shareButton}</span>
                     </button>
                   ) : null}
-
-                  <button
-                    type="button"
-                    disabled={!encodedPhoto || updatingPhoto}
-                    onClick={() => {
-                      if (encodedPhoto) {
-                        triggerDownload(
-                          encodedPhoto.objectUrl,
-                          encodedPhoto.fileName
-                        );
-                      }
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-full bg-(--ink-primary) px-3.5 py-1 text-xs font-medium text-(--surface-canvas) hover:opacity-90 disabled:opacity-45 ${
-                      stageExpanded ? "" : "lg:hidden"
-                    }`}
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{t.downloadPhotoButton}</span>
-                  </button>
                 </div>
               </div>
-            ) : mediaKind === "video" && videoMeta ? (
+            ) : mediaKind === "video" && videoMeta && previewUrl ? (
               stageTab === "result" && activeSegment ? (
                 <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-(--border-hairline) bg-(--surface-canvas) px-4 py-2.5 sm:px-5">
                   <div className="font-mono-tech flex flex-wrap items-center gap-2 text-xs text-(--ink-secondary)">
                     <span className="font-semibold text-(--ink-primary)">
                       {formatBytes(activeSegment.sizeBytes)}
                     </span>
-                    <span aria-hidden="true">·</span>
+                    <span aria-hidden="true" className="text-(--ink-secondary)">
+                ·
+              </span>
                     <span>{formatDuration(activeSegment.durationSec)}</span>
-                    <span aria-hidden="true">·</span>
+                    <span aria-hidden="true" className="text-(--ink-secondary)">
+                ·
+              </span>
                     <span>{activeSegment.videoBitrateKbps} kbps</span>
                   </div>
 
@@ -1550,9 +1887,12 @@ export function MediaStudio({
                           activeSegment.fileName
                         )
                       }
-                      className="inline-flex items-center gap-1.5 rounded-full bg-(--ink-primary) px-4 py-1.5 text-xs font-medium text-(--surface-canvas) hover:opacity-90"
+                      className="group inline-flex items-center gap-1.5 rounded-full bg-(--ink-primary) px-4 py-1.5 text-xs font-medium text-(--surface-canvas) hover:opacity-90"
                     >
-                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Download
+                        className="icon-nudge-down h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
                       <span>{t.downloadButton}</span>
                     </button>
                   </div>
@@ -1560,15 +1900,24 @@ export function MediaStudio({
               ) : (
                 <VideoTimeline
                   t={t}
+                  videoUrl={previewUrl}
+                  videoRef={videoRef}
                   duration={videoMeta.duration}
                   currentTime={videoCurrentTime}
                   isPlaying={videoPlaying}
+                  muted={videoMuted}
+                  loopSelection={loopSelection}
                   trimStartSec={trimStartSec}
                   trimEndSec={trimEndSec}
                   splitDuration={splitDuration}
                   disabled={processingVideo}
                   onTogglePlay={handleVideoTogglePlay}
+                  onToggleMute={() => setVideoMuted((prev) => !prev)}
+                  onToggleLoop={() => setLoopSelection((prev) => !prev)}
                   onSeek={handleVideoSeek}
+                  onStepFrame={handleVideoStepFrame}
+                  onSetIn={handleVideoSetIn}
+                  onSetOut={handleVideoSetOut}
                   onTrimChange={(s, e) => {
                     setTrimStartSec(s);
                     setTrimEndSec(e);
@@ -1578,53 +1927,52 @@ export function MediaStudio({
             ) : null}
           </section>
 
-          {!stageExpanded ? (
-            <aside className="flex flex-col border-t border-(--border-hairline) bg-(--surface-canvas) lg:h-[calc(100dvh-3.25rem)] lg:border-t-0 lg:border-l">
-              <div className="inspector-scroll flex-1 lg:overflow-y-auto">
-                {mediaKind === "photo" ? (
-                  <PresetSelector
-                    mediaKind="photo"
-                    t={t}
-                    presetId={presetId}
-                    orientation={orientation}
-                    photoAdvanced={photoAdvanced}
-                    disabled={false}
-                    onPresetChange={handlePresetChange}
-                    onOrientationChange={handleOrientationChange}
-                    onPhotoAdvancedChange={handlePhotoAdvancedChange}
-                    onAdvancedReset={handleAdvancedReset}
-                  />
-                ) : videoMeta ? (
-                  <PresetSelector
-                    mediaKind="video"
-                    t={t}
-                    presetId={presetId}
-                    splitDuration={splitDuration}
-                    orientation={orientation}
-                    advanced={videoAdvanced}
-                    show60sHint={show60sHint}
-                    disabled={processingVideo}
-                    onPresetChange={handlePresetChange}
-                    onSplitChange={setSplitDuration}
-                    onOrientationChange={handleOrientationChange}
-                    onAdvancedChange={setVideoAdvanced}
-                    onAdvancedReset={handleAdvancedReset}
-                  />
-                ) : null}
-
-                <OutputList
-                  key={outputBatchId}
+          <aside className="flex flex-col border-t border-(--border-hairline) bg-(--surface-canvas) lg:h-[calc(100dvh-3.25rem)] lg:border-t-0 lg:border-l">
+            <div className="inspector-scroll flex-1 lg:overflow-y-auto">
+              {mediaKind === "photo" ? (
+                <PresetSelector
+                  mediaKind="photo"
                   t={t}
-                  mediaKind={mediaKind === "photo" ? "photo" : "video"}
-                  segments={segments}
-                  photo={encodedPhoto}
-                  whatsappEnabled={whatsappEnabled}
+                  presetId={presetId}
+                  orientation={orientation}
+                  photoAdvanced={photoAdvanced}
+                  disabled={false}
+                  onPresetChange={handlePresetChange}
+                  onOrientationChange={handleOrientationChange}
+                  onPhotoAdvancedChange={handlePhotoAdvancedChange}
+                  onAdvancedReset={handleAdvancedReset}
                 />
-              </div>
+              ) : videoMeta ? (
+                <PresetSelector
+                  mediaKind="video"
+                  t={t}
+                  presetId={presetId}
+                  splitDuration={splitDuration}
+                  orientation={orientation}
+                  advanced={videoAdvanced}
+                  show60sHint={show60sHint}
+                  disabled={processingVideo}
+                  onPresetChange={handlePresetChange}
+                  onSplitChange={setSplitDuration}
+                  onOrientationChange={handleOrientationChange}
+                  onAdvancedChange={setVideoAdvanced}
+                  onAdvancedReset={handleAdvancedReset}
+                />
+              ) : null}
 
-              <div className="space-y-2.5 border-t border-(--border-hairline) bg-(--surface-canvas) px-5 py-3.5">
+              <OutputList
+                key={outputBatchId}
+                t={t}
+                mediaKind={mediaKind === "photo" ? "photo" : "video"}
+                segments={segments}
+                photo={encodedPhoto}
+                whatsappEnabled={whatsappEnabled}
+              />
+            </div>
+
+            <div className="safe-bottom sticky bottom-0 z-30 space-y-2.5 border-t border-(--border-hairline) bg-(--surface-canvas) px-4 pt-3 shadow-[0_2px_0_var(--surface-canvas)] sm:px-5 sm:pt-3.5 lg:static lg:shadow-none">
                 {mediaKind === "video" && showLargeHint && !processingVideo ? (
-                  <p className="flex items-start gap-1.5 text-[0.72rem] leading-relaxed text-(--ink-secondary)">
+                  <p className="flex items-start gap-1.5 text-[0.72rem]/relaxed text-(--ink-secondary)">
                     <Info
                       className="mt-0.5 h-3.5 w-3.5 shrink-0 text-(--accent)"
                       aria-hidden="true"
@@ -1691,9 +2039,12 @@ export function MediaStudio({
                         );
                       }
                     }}
-                    className="cta-primary inline-flex min-h-10.5 w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed"
+                    className="cta-primary group inline-flex min-h-10.5 w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed"
                   >
-                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <Download
+                      className="icon-nudge-down h-4 w-4"
+                      aria-hidden="true"
+                    />
                     <span>{t.exportPhotoButton}</span>
                   </button>
                 ) : (
@@ -1729,19 +2080,20 @@ export function MediaStudio({
                 )}
               </div>
             </aside>
-          ) : null}
         </main>
       )}
 
       {!hasMedia ? (
-        <footer className="border-t border-(--border-hairline) px-5 py-5 sm:px-8">
-          <div className="mx-auto flex max-w-400 flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--ink-muted)">
+        <footer className="safe-bottom border-t border-(--border-hairline) px-4 pt-5 sm:px-6 sm:py-5 lg:px-8">
+          <div className="flex w-full flex-col items-center gap-3.5 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
+            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-(--ink-muted) sm:justify-start">
               <span className="inline-flex items-center gap-1.5 font-medium text-(--ink-primary)">
                 <BrandMark size={17} />
                 <span>{BRAND.name}</span>
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="text-(--ink-secondary)">
+                ·
+              </span>
               <a
                 href={`${BRAND.repoUrl}/blob/main/LICENSE`}
                 target="_blank"
@@ -1752,72 +2104,166 @@ export function MediaStudio({
               </a>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-(--ink-secondary)">
-              <a
-                href={BRAND.repoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-(--ink-primary)"
+            <div className="flex flex-col items-center gap-3 text-xs text-(--ink-secondary) sm:flex-row sm:gap-5">
+              <nav
+                aria-label={t.footerColProject}
+                className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5"
               >
-                {t.footerRepo}
-              </a>
-              <a
-                href={`${BRAND.repoUrl}/blob/main/SECURITY.md`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-(--ink-primary)"
-              >
-                {t.footerSecurityLink}
-              </a>
-              <a
-                href={`${BRAND.repoUrl}/issues`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-(--ink-primary)"
-              >
-                {t.footerIssues}
-              </a>
+                <a
+                  href={BRAND.repoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-0.5 hover:text-(--ink-primary)"
+                >
+                  {t.footerRepo}
+                </a>
+                <a
+                  href={`${BRAND.repoUrl}/blob/main/SECURITY.md`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-0.5 hover:text-(--ink-primary)"
+                >
+                  {t.footerSecurityLink}
+                </a>
+                <a
+                  href={`${BRAND.repoUrl}/issues`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-0.5 hover:text-(--ink-primary)"
+                >
+                  {t.footerIssues}
+                </a>
+              </nav>
 
               <span
                 aria-hidden="true"
                 className="hidden h-3.5 w-px bg-(--border-hairline) sm:inline-block"
               />
 
-              <div className="flex items-center gap-3">
-                <a
-                  href={BRAND.githubProfileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`GitHub ${BRAND.githubHandle}`}
-                  title={`GitHub ${BRAND.githubHandle}`}
-                  className="text-(--ink-secondary) hover:text-(--ink-primary)"
-                >
-                  <GitHubIcon className="h-4 w-4" />
-                </a>
-                <a
-                  href={BRAND.instagramUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Instagram ${BRAND.instagramHandle}`}
-                  title={`Instagram ${BRAND.instagramHandle}`}
-                  className="text-(--ink-secondary) hover:text-(--ink-primary)"
-                >
-                  <InstagramIcon className="h-4 w-4" />
-                </a>
-                <a
-                  href={BRAND.tiktokUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`TikTok ${BRAND.tiktokHandle}`}
-                  title={`TikTok ${BRAND.tiktokHandle}`}
-                  className="text-(--ink-secondary) hover:text-(--ink-primary)"
-                >
-                  <TikTokIcon className="h-4 w-4" />
-                </a>
+              <div className="flex items-center gap-2">
+                <Tooltip label={`GitHub ${BRAND.githubHandle}`} side="top">
+                  <a
+                    href={BRAND.githubProfileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`GitHub ${BRAND.githubHandle}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-recessed) hover:text-(--ink-primary)"
+                  >
+                    <GitHubIcon className="h-4 w-4" />
+                  </a>
+                </Tooltip>
+                <Tooltip label={`Instagram ${BRAND.instagramHandle}`} side="top">
+                  <a
+                    href={BRAND.instagramUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Instagram ${BRAND.instagramHandle}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-recessed) hover:text-(--ink-primary)"
+                  >
+                    <InstagramIcon className="h-4 w-4" />
+                  </a>
+                </Tooltip>
+                <Tooltip label={`TikTok ${BRAND.tiktokHandle}`} side="top">
+                  <a
+                    href={BRAND.tiktokUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`TikTok ${BRAND.tiktokHandle}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-(--ink-secondary) hover:bg-(--surface-recessed) hover:text-(--ink-primary)"
+                  >
+                    <TikTokIcon className="h-4 w-4" />
+                  </a>
+                </Tooltip>
               </div>
             </div>
           </div>
         </footer>
+      ) : null}
+
+      {hasMedia && mediaKind ? (
+        <MediaLightbox
+          open={lightboxOpen}
+          mediaKind={mediaKind}
+          t={t}
+          onClose={handleCloseLightbox}
+          photoBeforeUrl={encodedPhoto?.transformedBeforeUrl ?? previewUrl}
+          photoAfterUrl={encodedPhoto?.objectUrl ?? null}
+          photoWidth={encodedPhoto?.width ?? photoMeta?.width ?? 1}
+          photoHeight={encodedPhoto?.height ?? photoMeta?.height ?? 1}
+          photoOriginalBytes={photoMeta?.sizeBytes ?? 0}
+          photoEncodedBytes={encodedPhoto?.sizeBytes ?? null}
+          photoDeltaPercent={photoDeltaPercent}
+          photoFormatLabel={t.photoFormatLabels[photoAdvanced.format]}
+          photoQualityUsed={encodedPhoto?.qualityUsed ?? null}
+          photoUpdating={updatingPhoto}
+          photoViewMode={photoViewMode}
+          onPhotoViewModeChange={setPhotoViewMode}
+          zoom={zoom}
+          pan={pan}
+          zoomPercentLabel={zoomPercentLabel}
+          onPanChange={setPan}
+          onZoomStep={handleZoomStep}
+          onZoomChange={applyZoom}
+          onCycleZoom={handleCycleZoom}
+          onResetViewport={resetViewport}
+          canShare={canShareFiles}
+          onSharePhoto={
+            encodedPhoto
+              ? () =>
+                  triggerShare(
+                    encodedPhoto.blob,
+                    encodedPhoto.fileName,
+                    encodedPhoto.mimeType,
+                    encodedPhoto.objectUrl
+                  )
+              : undefined
+          }
+          onDownloadPhoto={
+            encodedPhoto
+              ? () => triggerDownload(encodedPhoto.objectUrl, encodedPhoto.fileName)
+              : undefined
+          }
+          videoSrc={
+            stageTab === "result" && activeSegment
+              ? activeSegment.objectUrl
+              : previewUrl
+          }
+          videoFilter={videoCssFilter}
+          videoOrientation={orientation}
+          videoCropOffset={videoAdvanced.cropOffset}
+          videoInitialTime={lightboxVideoInit.time}
+          videoAutoPlay={lightboxVideoInit.autoPlay}
+          videoMuted={videoMuted}
+          onToggleVideoMute={() => setVideoMuted((prev) => !prev)}
+          videoTrimStart={trimStartSec}
+          videoTrimEnd={trimEndSec}
+          videoDuration={videoMeta?.duration ?? 0}
+          videoLoopSelection={loopSelection}
+          videoIsResult={stageTab === "result" && Boolean(activeSegment)}
+          videoSegments={segments}
+          videoActiveClipIndex={activeClipIndex}
+          onSelectClip={(idx) => {
+            setActiveClipIndex(idx);
+            setLightboxVideoInit({ time: 0, autoPlay: true });
+          }}
+          onShareVideo={
+            activeSegment
+              ? () =>
+                  triggerShare(
+                    activeSegment.blob,
+                    activeSegment.fileName,
+                    "video/mp4",
+                    activeSegment.objectUrl
+                  )
+              : undefined
+          }
+          onDownloadVideo={
+            activeSegment
+              ? () =>
+                  triggerDownload(activeSegment.objectUrl, activeSegment.fileName)
+              : undefined
+          }
+        />
       ) : null}
     </div>
   );

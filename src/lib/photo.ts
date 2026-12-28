@@ -28,6 +28,7 @@ export interface PhotoAdvancedSettings {
   brightness: number;
   rotation: PhotoRotation;
   flipHorizontal: boolean;
+  cropOffset: number;
   maxEdge: PhotoMaxEdge;
   format: PhotoFormat;
   quality: number;
@@ -78,6 +79,7 @@ const PHOTO_PRESET_DEFAULTS: Record<PresetId, PhotoAdvancedSettings> = {
     brightness: 0,
     rotation: 0,
     flipHorizontal: false,
+    cropOffset: 0,
     maxEdge: 1280,
     format: "jpeg",
     quality: 88,
@@ -92,6 +94,7 @@ const PHOTO_PRESET_DEFAULTS: Record<PresetId, PhotoAdvancedSettings> = {
     brightness: 0,
     rotation: 0,
     flipHorizontal: false,
+    cropOffset: 0,
     maxEdge: 1920,
     format: "jpeg",
     quality: 92,
@@ -106,6 +109,7 @@ const PHOTO_PRESET_DEFAULTS: Record<PresetId, PhotoAdvancedSettings> = {
     brightness: 0,
     rotation: 0,
     flipHorizontal: false,
+    cropOffset: 0,
     maxEdge: 2048,
     format: "jpeg",
     quality: 95,
@@ -145,6 +149,7 @@ export function isPhotoAdvancedCustomized(
     settings.brightness !== base.brightness ||
     settings.rotation !== base.rotation ||
     settings.flipHorizontal !== base.flipHorizontal ||
+    settings.cropOffset !== base.cropOffset ||
     settings.maxEdge !== base.maxEdge ||
     settings.format !== base.format ||
     settings.quality !== base.quality ||
@@ -157,7 +162,8 @@ export function computePhotoDimensions(
   height: number,
   orientation: OrientationMode = "auto",
   maxEdge: PhotoMaxEdge = 1920,
-  rotation: PhotoRotation = 0
+  rotation: PhotoRotation = 0,
+  cropOffset = 0
 ): PhotoGeometry {
   const rotated = rotation === 90 || rotation === 270;
   const srcW = Math.max(2, Math.round(rotated ? height : width));
@@ -171,12 +177,13 @@ export function computePhotoDimensions(
   if (orientation === "portrait" || orientation === "landscape") {
     const targetAspect = orientation === "portrait" ? 9 / 16 : 16 / 9;
     const srcAspect = srcW / srcH;
+    const offsetRatio = (clamp(cropOffset, -100, 100) + 100) / 200;
     if (srcAspect > targetAspect) {
       cropW = Math.max(2, Math.round(srcH * targetAspect));
-      cropX = Math.floor((srcW - cropW) / 2);
+      cropX = Math.round((srcW - cropW) * offsetRatio);
     } else if (srcAspect < targetAspect) {
       cropH = Math.max(2, Math.round(srcW / targetAspect));
-      cropY = Math.floor((srcH - cropH) / 2);
+      cropY = Math.round((srcH - cropH) * offsetRatio);
     }
   }
 
@@ -407,14 +414,16 @@ function canvasToBlob(
 }
 
 function createTransformedSource(
-  bitmap: ImageBitmap,
+  source: ImageBitmap | HTMLImageElement,
+  srcWidth: number,
+  srcHeight: number,
   rotation: PhotoRotation,
   flipHorizontal: boolean
 ): HTMLCanvasElement {
   const swapped = rotation === 90 || rotation === 270;
   const canvas = document.createElement("canvas");
-  canvas.width = swapped ? bitmap.height : bitmap.width;
-  canvas.height = swapped ? bitmap.width : bitmap.height;
+  canvas.width = swapped ? srcHeight : srcWidth;
+  canvas.height = swapped ? srcWidth : srcHeight;
   const ctx = canvas.getContext("2d", { colorSpace: "srgb" });
   if (!ctx) {
     throw new Error("CANVAS_CONTEXT_UNAVAILABLE");
@@ -426,12 +435,67 @@ function createTransformedSource(
   if (flipHorizontal) {
     ctx.scale(-1, 1);
   }
-  ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+  ctx.drawImage(source, -srcWidth / 2, -srcHeight / 2);
   return canvas;
 }
 
+interface DecodedPhotoSource {
+  source: ImageBitmap | HTMLImageElement;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}
+
+async function decodePhotoSource(file: Blob): Promise<DecodedPhotoSource> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      if (bitmap.width > 0 && bitmap.height > 0) {
+        return {
+          source: bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          cleanup: () => bitmap.close(),
+        };
+      }
+      bitmap.close();
+    } catch {
+    }
+  }
+
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("PHOTO_DECODE_FAILED"));
+      el.src = url;
+    });
+    if (typeof img.decode === "function") {
+      try {
+        await img.decode();
+      } catch {
+      }
+    }
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    if (!width || !height) {
+      throw new Error("INVALID_PHOTO_METADATA");
+    }
+    return {
+      source: img,
+      width,
+      height,
+      cleanup: () => URL.revokeObjectURL(url),
+    };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
 function drawProgressive(
-  source: ImageBitmap | HTMLCanvasElement,
+  source: ImageBitmap | HTMLImageElement | HTMLCanvasElement,
   geometry: PhotoGeometry,
   fillOpaqueBackground: boolean
 ): HTMLCanvasElement {
@@ -497,20 +561,17 @@ function drawProgressive(
 }
 
 export async function readPhotoMetadata(file: File): Promise<PhotoMetadata> {
-  const bitmap = await createImageBitmap(file);
+  const decoded = await decodePhotoSource(file);
   try {
-    if (!bitmap.width || !bitmap.height) {
-      throw new Error("INVALID_PHOTO_METADATA");
-    }
     return {
       name: file.name || `${BRAND.slug}-photo.jpg`,
-      width: bitmap.width,
-      height: bitmap.height,
+      width: decoded.width,
+      height: decoded.height,
       sizeBytes: file.size,
       mimeType: file.type || "image/jpeg",
     };
   } finally {
-    bitmap.close();
+    decoded.cleanup();
   }
 }
 
@@ -521,24 +582,28 @@ export async function optimizePhotoForWhatsApp(options: {
   advanced?: PhotoAdvancedSettings;
 }): Promise<EncodedPhoto> {
   const settings = options.advanced ?? getPhotoPresetDefaults(options.presetId);
-  const bitmap = await createImageBitmap(options.file);
+  const decoded = await decodePhotoSource(options.file);
 
   try {
     const hasTransform = settings.rotation !== 0 || settings.flipHorizontal;
-    const drawableSource: ImageBitmap | HTMLCanvasElement = hasTransform
-      ? createTransformedSource(
-          bitmap,
-          settings.rotation,
-          settings.flipHorizontal
-        )
-      : bitmap;
+    const drawableSource: ImageBitmap | HTMLImageElement | HTMLCanvasElement =
+      hasTransform
+        ? createTransformedSource(
+            decoded.source,
+            decoded.width,
+            decoded.height,
+            settings.rotation,
+            settings.flipHorizontal
+          )
+        : decoded.source;
 
     const geometry = computePhotoDimensions(
-      bitmap.width,
-      bitmap.height,
+      decoded.width,
+      decoded.height,
       options.orientation,
       settings.maxEdge,
-      settings.rotation
+      settings.rotation,
+      settings.cropOffset
     );
     const canvas = drawProgressive(
       drawableSource,
@@ -547,7 +612,7 @@ export async function optimizePhotoForWhatsApp(options: {
     );
 
     let transformedBeforeUrl: string | undefined;
-    if (hasTransform) {
+    if (hasTransform || (options.orientation !== "auto" && settings.cropOffset !== 0)) {
       const beforeBlob = await canvasToBlob(canvas, "image/jpeg", 0.94);
       transformedBeforeUrl = URL.createObjectURL(beforeBlob);
     }
@@ -626,6 +691,6 @@ export async function optimizePhotoForWhatsApp(options: {
       qualityUsed: Math.round(quality * 100),
     };
   } finally {
-    bitmap.close();
+    decoded.cleanup();
   }
 }

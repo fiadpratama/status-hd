@@ -48,6 +48,19 @@ export interface Dictionary {
   playLabel: string;
   pauseLabel: string;
   timelineTrimHint: string;
+  jumpToStartLabel: string;
+  stepBackLabel: string;
+  stepForwardLabel: string;
+  mutePreviewLabel: string;
+  unmutePreviewLabel: string;
+  setInLabel: string;
+  setOutLabel: string;
+  loopSelectionLabel: string;
+  cropPositionLabel: string;
+  audioOffLabel: string;
+  shortcutCycleZoom: string;
+  sliderClickReset: string;
+  clipMarkerLabel: (index: number) => string;
   clipsUnit: string;
   presetHeading: string;
   presets: Record<PresetId, { label: string; description: string }>;
@@ -135,6 +148,7 @@ export interface Dictionary {
   errorUnsupportedCodec: string;
   errorEncodeFailed: string;
   errorPhotoFailed: string;
+  errorFileExpired: string;
   errorCancelled: string;
   errorUploadFailed: string;
   footerPrivacy: string;
@@ -160,7 +174,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     dropAction: "Select file",
     pasteHint: "or paste an image with Ctrl+V",
     changeFile: "Replace",
-    closeFile: "Close file",
+    closeFile: "Close",
     mediaPhotoLabel: "Photo",
     mediaVideoLabel: "Video",
     stageSplit: "Split",
@@ -169,18 +183,31 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     beforeLabel: "Before",
     afterLabel: "After",
     rotateLabel: "Rotate 90°",
-    flipLabel: "Flip horizontal",
+    flipLabel: "Flip",
     undoLabel: "Undo",
     redoLabel: "Redo",
     zoomFitLabel: "Fit",
     zoomInLabel: "Zoom in",
     zoomOutLabel: "Zoom out",
-    resetViewLabel: "Reset view",
-    fullscreenEnterLabel: "Expand preview",
-    fullscreenExitLabel: "Exit fullscreen",
+    resetViewLabel: "Reset",
+    fullscreenEnterLabel: "Fullscreen",
+    fullscreenExitLabel: "Exit",
     playLabel: "Play",
     pauseLabel: "Pause",
     timelineTrimHint: "Drag handles to trim clip range",
+    jumpToStartLabel: "To start",
+    stepBackLabel: "Frame -1",
+    stepForwardLabel: "Frame +1",
+    mutePreviewLabel: "Mute",
+    unmutePreviewLabel: "Unmute",
+    setInLabel: "Set in",
+    setOutLabel: "Set out",
+    loopSelectionLabel: "Loop",
+    cropPositionLabel: "Crop position",
+    audioOffLabel: "Mute",
+    shortcutCycleZoom: "Zoom",
+    sliderClickReset: "Reset",
+    clipMarkerLabel: (index) => `Part ${index}`,
     clipsUnit: "clip(s)",
     presetHeading: "Quality",
     presets: {
@@ -342,6 +369,8 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       "Encoding failed. Try trimming shorter or choosing another preset.",
     errorPhotoFailed:
       "Could not optimize this photo. Try another JPG, PNG, or WebP image.",
+    errorFileExpired:
+      "File access expired while idle. Please select the file again.",
     errorCancelled: "Encoding cancelled.",
     errorUploadFailed:
       "Could not upload for WhatsApp delivery. You can still download directly.",
@@ -366,7 +395,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     dropAction: "Pilih file",
     pasteHint: "atau tempel gambar dengan Ctrl+V",
     changeFile: "Ganti",
-    closeFile: "Tutup file",
+    closeFile: "Tutup",
     mediaPhotoLabel: "Foto",
     mediaVideoLabel: "Video",
     stageSplit: "Banding",
@@ -375,18 +404,31 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     beforeLabel: "Sebelum",
     afterLabel: "Sesudah",
     rotateLabel: "Putar 90°",
-    flipLabel: "Balik horizontal",
+    flipLabel: "Balik",
     undoLabel: "Urungkan",
     redoLabel: "Ulangi",
     zoomFitLabel: "Pas",
     zoomInLabel: "Perbesar",
     zoomOutLabel: "Perkecil",
-    resetViewLabel: "Reset tampilan",
+    resetViewLabel: "Reset",
     fullscreenEnterLabel: "Layar penuh",
-    fullscreenExitLabel: "Keluar layar penuh",
+    fullscreenExitLabel: "Keluar",
     playLabel: "Putar",
     pauseLabel: "Jeda",
     timelineTrimHint: "Geser tepi untuk memotong durasi",
+    jumpToStartLabel: "Ke awal",
+    stepBackLabel: "Frame -1",
+    stepForwardLabel: "Frame +1",
+    mutePreviewLabel: "Bisukan",
+    unmutePreviewLabel: "Suara",
+    setInLabel: "Mulai",
+    setOutLabel: "Akhir",
+    loopSelectionLabel: "Loop",
+    cropPositionLabel: "Posisi crop",
+    audioOffLabel: "Mati",
+    shortcutCycleZoom: "Zoom",
+    sliderClickReset: "Reset",
+    clipMarkerLabel: (index) => `Klip ${index}`,
     clipsUnit: "klip",
     presetHeading: "Kualitas",
     presets: {
@@ -548,6 +590,8 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       "Encoding gagal. Coba potong durasi lebih pendek atau pilih preset lain.",
     errorPhotoFailed:
       "Gagal mengoptimalkan foto ini. Coba gambar JPG, PNG, atau WebP lain.",
+    errorFileExpired:
+      "Akses file terputus karena terlalu lama dibiarkan. Pilih ulang file untuk melanjutkan.",
     errorCancelled: "Encoding dibatalkan.",
     errorUploadFailed:
       "Gagal mengunggah untuk pengiriman WhatsApp. Kamu tetap bisa download langsung.",
