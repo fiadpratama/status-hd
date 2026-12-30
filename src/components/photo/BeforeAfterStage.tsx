@@ -70,7 +70,6 @@ export function BeforeAfterStage({
   onZoomChange,
   onCleanTap,
 }: BeforeAfterStageProps) {
-  const stageWrapRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const baseLayerRef = useRef<HTMLDivElement | null>(null);
   const splitLayerRef = useRef<HTMLDivElement | null>(null);
@@ -115,8 +114,8 @@ export function BeforeAfterStage({
   }, [onZoomStep]);
 
   useEffect(() => {
-    const wrap = stageWrapRef.current;
-    if (!wrap) {
+    const frame = frameRef.current;
+    if (!frame) {
       return;
     }
     const onNativeWheel = (event: WheelEvent) => {
@@ -134,9 +133,9 @@ export function BeforeAfterStage({
       event.preventDefault();
       onZoomStepRef.current(event.deltaY < 0 ? 0.25 : -0.25);
     };
-    wrap.addEventListener("wheel", onNativeWheel, { passive: false });
+    frame.addEventListener("wheel", onNativeWheel, { passive: false });
     return () => {
-      wrap.removeEventListener("wheel", onNativeWheel);
+      frame.removeEventListener("wheel", onNativeWheel);
     };
   }, []);
 
@@ -581,7 +580,6 @@ export function BeforeAfterStage({
 
   return (
     <div
-      ref={stageWrapRef}
       className={
         expanded
           ? "relative flex items-center justify-center overflow-hidden p-0"
