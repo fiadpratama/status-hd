@@ -8,6 +8,7 @@ interface TooltipProps {
   shortcut?: string;
   side?: "top" | "bottom";
   disabled?: boolean;
+  compactOnly?: boolean;
   children: React.ReactNode;
 }
 
@@ -22,6 +23,7 @@ export function Tooltip({
   shortcut,
   side = "bottom",
   disabled = false,
+  compactOnly = false,
   children,
 }: TooltipProps) {
   const tooltipId = useId();
@@ -79,7 +81,8 @@ export function Tooltip({
       }
       if (
         typeof window !== "undefined" &&
-        window.matchMedia("(hover: none)").matches
+        (window.matchMedia("(hover: none)").matches ||
+          (compactOnly && window.innerWidth >= 640))
       ) {
         return;
       }
@@ -94,7 +97,7 @@ export function Tooltip({
         setOpen(true);
       }, 180);
     },
-    [clearTimer, computePosition, disabled, label]
+    [clearTimer, compactOnly, computePosition, disabled, label]
   );
 
   const handleClose = useCallback(() => {

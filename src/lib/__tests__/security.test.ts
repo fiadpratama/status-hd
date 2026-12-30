@@ -45,14 +45,38 @@ describe("rate limiting and origin security", () => {
     const crossReferer = new Request("https://statushd.example/api/jobs", {
       headers: { referer: "https://evil.example/page" },
     });
+    const crossFetchSite = new Request("https://statushd.example/api/jobs", {
+      headers: { "sec-fetch-site": "cross-site" },
+    });
     expect(isSameOriginRequest(same)).toBe(true);
     expect(isSameOriginRequest(cross)).toBe(false);
     expect(isSameOriginRequest(crossReferer)).toBe(false);
+    expect(isSameOriginRequest(crossFetchSite)).toBe(false);
   });
 
   it("verifies webhook verify_token using constant-time equality", () => {
     expect(verifyWebhookToken("secret-token", "secret-token")).toBe(true);
     expect(verifyWebhookToken("secret-tokeN", "secret-token")).toBe(false);
     expect(verifyWebhookToken(null, "secret-token")).toBe(false);
+  });
+
+  it("caps in-memory rate limit bucket growth under high unique-key churn", () => {
+    const t0 = 1_700_000_000_000;
+    for (let i = 0; i < 2100; i += 1) {
+      const res = checkRateLimit({
+        key: `flood:${i}`,
+        limit: 5,
+        windowMs: 60000,
+        nowMs: t0,
+      });
+      expect(res.allowed).toBe(true);
+    }
+    const latest = checkRateLimit({
+      key: "flood:2099",
+      limit: 1,
+      windowMs: 60000,
+      nowMs: t0 + 100,
+    });
+    expect(latest.allowed).toBe(false);
   });
 });

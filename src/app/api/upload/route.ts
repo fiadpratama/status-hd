@@ -51,7 +51,16 @@ export async function POST(request: Request): Promise<Response> {
     if (contentLength > MAX_UPLOAD_BODY_BYTES) {
       return Response.json({ error: "Payload too large." }, { status: 413 });
     }
-    const body = (await request.json()) as HandleUploadBody;
+    const rawBody = await request.text();
+    if (Buffer.byteLength(rawBody, "utf8") > MAX_UPLOAD_BODY_BYTES) {
+      return Response.json({ error: "Payload too large." }, { status: 413 });
+    }
+    let body: HandleUploadBody;
+    try {
+      body = JSON.parse(rawBody) as HandleUploadBody;
+    } catch {
+      return Response.json({ error: "Invalid JSON payload." }, { status: 400 });
+    }
     const jsonResponse = await handleUpload({
       body,
       request,

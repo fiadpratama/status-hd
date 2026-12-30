@@ -251,15 +251,38 @@ function boxBlurVertical(
 
 function blurPlane(
   src: Float32Array,
+  scratch: Float32Array,
+  out: Float32Array,
   width: number,
   height: number,
   radius: number
-): Float32Array {
-  const temp = new Float32Array(src.length);
-  const out = new Float32Array(src.length);
-  boxBlurHorizontal(src, temp, width, height, radius);
-  boxBlurVertical(temp, out, width, height, radius);
-  return out;
+): void {
+  boxBlurHorizontal(src, scratch, width, height, radius);
+  boxBlurVertical(scratch, out, width, height, radius);
+}
+
+interface BlurScratchPool {
+  capacity: number;
+  luma: Float32Array;
+  scratch: Float32Array;
+  sharpBlur: Float32Array;
+  clarityBlur: Float32Array;
+}
+
+let blurPool: BlurScratchPool | null = null;
+
+function getBlurPool(pixelCount: number): BlurScratchPool {
+  if (blurPool && blurPool.capacity >= pixelCount) {
+    return blurPool;
+  }
+  blurPool = {
+    capacity: pixelCount,
+    luma: new Float32Array(pixelCount),
+    scratch: new Float32Array(pixelCount),
+    sharpBlur: new Float32Array(pixelCount),
+    clarityBlur: new Float32Array(pixelCount),
+  };
+  return blurPool;
 }
 
 export function applyPhotoPixelAdjustments(
@@ -340,16 +363,23 @@ export function applyPhotoPixelAdjustments(
   }
 
   const pixelCount = width * height;
-  const luma = new Float32Array(pixelCount);
+  const pool = getBlurPool(pixelCount);
+  const luma = pool.luma;
   for (let p = 0, i = 0; p < pixelCount; p += 1, i += 4) {
     luma[p] = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
   }
 
-  const sharpBlur =
-    sharpness !== 0
-      ? blurPlane(luma, width, height, sharpness < 0 ? 2 : 1)
-      : null;
-  const clarityBlur = clarity !== 0 ? blurPlane(luma, width, height, 4) : null;
+  const scratch = pool.scratch;
+  let sharpBlur: Float32Array | null = null;
+  if (sharpness !== 0) {
+    sharpBlur = pool.sharpBlur;
+    blurPlane(luma, scratch, sharpBlur, width, height, sharpness < 0 ? 2 : 1);
+  }
+  let clarityBlur: Float32Array | null = null;
+  if (clarity !== 0) {
+    clarityBlur = pool.clarityBlur;
+    blurPlane(luma, scratch, clarityBlur, width, height, 4);
+  }
 
   const sharpAmount =
     sharpness > 0 ? (sharpness / 100) * 1.15 : (sharpness / 100) * 0.75;
@@ -575,15 +605,54 @@ export async function readPhotoMetadata(file: File): Promise<PhotoMetadata> {
   }
 }
 
-export async function optimizePhotoForWhatsApp(options: {
+interface PreparedPhotoBase {
   file: File;
-  presetId: PresetId;
-  orientation: OrientationMode;
-  advanced?: PhotoAdvancedSettings;
-}): Promise<EncodedPhoto> {
-  const settings = options.advanced ?? getPhotoPresetDefaults(options.presetId);
-  const decoded = await decodePhotoSource(options.file);
+  key: string;
+  width: number;
+  height: number;
+  basePixels: Uint8ClampedArray;
+  transformedBeforeBlob: Blob | null;
+}
 
+let preparedBaseCache: PreparedPhotoBase | null = null;
+let sharedWorkCanvas: HTMLCanvasElement | null = null;
+
+export function clearPhotoCache(): void {
+  preparedBaseCache = null;
+  blurPool = null;
+  if (sharedWorkCanvas) {
+    sharedWorkCanvas.width = 0;
+    sharedWorkCanvas.height = 0;
+    sharedWorkCanvas = null;
+  }
+}
+
+function getReusableCanvas(width: number, height: number): HTMLCanvasElement {
+  if (!sharedWorkCanvas) {
+    sharedWorkCanvas = document.createElement("canvas");
+  }
+  if (sharedWorkCanvas.width !== width || sharedWorkCanvas.height !== height) {
+    sharedWorkCanvas.width = width;
+    sharedWorkCanvas.height = height;
+  }
+  return sharedWorkCanvas;
+}
+
+async function getOrPreparePhotoBase(
+  file: File,
+  orientation: OrientationMode,
+  settings: PhotoAdvancedSettings
+): Promise<PreparedPhotoBase> {
+  const key = `${settings.rotation}|${settings.flipHorizontal ? 1 : 0}|${orientation}|${settings.cropOffset}|${settings.maxEdge}|${settings.format === "jpeg" ? 1 : 0}`;
+  if (
+    preparedBaseCache &&
+    preparedBaseCache.file === file &&
+    preparedBaseCache.key === key
+  ) {
+    return preparedBaseCache;
+  }
+
+  const decoded = await decodePhotoSource(file);
   try {
     const hasTransform = settings.rotation !== 0 || settings.flipHorizontal;
     const drawableSource: ImageBitmap | HTMLImageElement | HTMLCanvasElement =
@@ -600,97 +669,148 @@ export async function optimizePhotoForWhatsApp(options: {
     const geometry = computePhotoDimensions(
       decoded.width,
       decoded.height,
-      options.orientation,
+      orientation,
       settings.maxEdge,
       settings.rotation,
       settings.cropOffset
     );
-    const canvas = drawProgressive(
+    const baseCanvas = drawProgressive(
       drawableSource,
       geometry,
       settings.format === "jpeg"
     );
-
-    let transformedBeforeUrl: string | undefined;
-    if (hasTransform || (options.orientation !== "auto" && settings.cropOffset !== 0)) {
-      const beforeBlob = await canvasToBlob(canvas, "image/jpeg", 0.94);
-      transformedBeforeUrl = URL.createObjectURL(beforeBlob);
-    }
-
-    const ctx = canvas.getContext("2d", { colorSpace: "srgb" });
-    if (!ctx) {
+    const baseCtx = baseCanvas.getContext("2d", { colorSpace: "srgb" });
+    if (!baseCtx) {
       throw new Error("CANVAS_CONTEXT_UNAVAILABLE");
     }
 
-    const imageData = ctx.getImageData(
+    const baseData = baseCtx.getImageData(
       0,
       0,
       geometry.targetWidth,
       geometry.targetHeight
     );
-    applyPhotoPixelAdjustments(
-      imageData.data,
-      geometry.targetWidth,
-      geometry.targetHeight,
-      settings
-    );
-    ctx.putImageData(imageData, 0, 0);
 
-    const mimeType: "image/jpeg" | "image/webp" =
-      settings.format === "webp" ? "image/webp" : "image/jpeg";
-    const targetBytes = settings.targetSizeKb * 1024;
-    let quality = clamp(settings.quality, 60, 98) / 100;
-    let blob = await canvasToBlob(canvas, mimeType, quality);
-
-    if (blob.size > targetBytes) {
-      let low = 0.6;
-      let high = quality;
-      let bestFitBlob: Blob | null = null;
-      let bestFitQuality = quality;
-      let smallestBlob = blob;
-      let smallestQuality = quality;
-
-      for (let step = 0; step < 4; step += 1) {
-        const mid = Number(((low + high) / 2).toFixed(3));
-        const candidate = await canvasToBlob(canvas, mimeType, mid);
-        if (candidate.size < smallestBlob.size) {
-          smallestBlob = candidate;
-          smallestQuality = mid;
-        }
-        if (candidate.size <= targetBytes) {
-          bestFitBlob = candidate;
-          bestFitQuality = mid;
-          low = mid;
-        } else {
-          high = mid;
-        }
-      }
-
-      if (bestFitBlob) {
-        blob = bestFitBlob;
-        quality = bestFitQuality;
-      } else {
-        blob = smallestBlob;
-        quality = smallestQuality;
-      }
+    let transformedBeforeBlob: Blob | null = null;
+    if (hasTransform || (orientation !== "auto" && settings.cropOffset !== 0)) {
+      transformedBeforeBlob = await canvasToBlob(baseCanvas, "image/jpeg", 0.94);
     }
 
-    const ext = settings.format === "webp" ? "webp" : "jpg";
-    const stem = getPhotoStem(options.file.name);
-    const fileName = `${stem}-${options.presetId}.${ext}`;
-
-    return {
-      fileName,
-      mimeType,
-      blob,
-      objectUrl: URL.createObjectURL(blob),
-      transformedBeforeUrl,
+    const prepared: PreparedPhotoBase = {
+      file,
+      key,
       width: geometry.targetWidth,
       height: geometry.targetHeight,
-      sizeBytes: blob.size,
-      qualityUsed: Math.round(quality * 100),
+      basePixels: new Uint8ClampedArray(baseData.data),
+      transformedBeforeBlob,
     };
+    preparedBaseCache = prepared;
+    return prepared;
   } finally {
     decoded.cleanup();
   }
+}
+
+export async function optimizePhotoForWhatsApp(options: {
+  file: File;
+  presetId: PresetId;
+  orientation: OrientationMode;
+  advanced?: PhotoAdvancedSettings;
+}): Promise<EncodedPhoto> {
+  const settings = options.advanced ?? getPhotoPresetDefaults(options.presetId);
+  const prepared = await getOrPreparePhotoBase(
+    options.file,
+    options.orientation,
+    settings
+  );
+
+  const canvas = getReusableCanvas(prepared.width, prepared.height);
+  const ctx = canvas.getContext("2d", { colorSpace: "srgb" });
+  if (!ctx) {
+    throw new Error("CANVAS_CONTEXT_UNAVAILABLE");
+  }
+
+  const workingPixels = new Uint8ClampedArray(prepared.basePixels);
+  const needsPixelPass =
+    settings.sharpness !== 0 ||
+    settings.clarity !== 0 ||
+    settings.temperature !== PHOTO_TEMP_NEUTRAL ||
+    settings.saturation !== 0 ||
+    settings.contrast !== 0 ||
+    settings.brightness !== 0;
+
+  if (needsPixelPass) {
+    applyPhotoPixelAdjustments(
+      workingPixels,
+      prepared.width,
+      prepared.height,
+      settings
+    );
+  }
+
+  const imageData = new ImageData(
+    workingPixels,
+    prepared.width,
+    prepared.height
+  );
+  ctx.putImageData(imageData, 0, 0);
+
+  const transformedBeforeUrl = prepared.transformedBeforeBlob
+    ? URL.createObjectURL(prepared.transformedBeforeBlob)
+    : undefined;
+
+  const mimeType: "image/jpeg" | "image/webp" =
+    settings.format === "webp" ? "image/webp" : "image/jpeg";
+  const targetBytes = settings.targetSizeKb * 1024;
+  let quality = clamp(settings.quality, 60, 98) / 100;
+  let blob = await canvasToBlob(canvas, mimeType, quality);
+
+  if (blob.size > targetBytes) {
+    let low = 0.6;
+    let high = quality;
+    let bestFitBlob: Blob | null = null;
+    let bestFitQuality = quality;
+    let smallestBlob = blob;
+    let smallestQuality = quality;
+
+    for (let step = 0; step < 4; step += 1) {
+      const mid = Number(((low + high) / 2).toFixed(3));
+      const candidate = await canvasToBlob(canvas, mimeType, mid);
+      if (candidate.size < smallestBlob.size) {
+        smallestBlob = candidate;
+        smallestQuality = mid;
+      }
+      if (candidate.size <= targetBytes) {
+        bestFitBlob = candidate;
+        bestFitQuality = mid;
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+
+    if (bestFitBlob) {
+      blob = bestFitBlob;
+      quality = bestFitQuality;
+    } else {
+      blob = smallestBlob;
+      quality = smallestQuality;
+    }
+  }
+
+  const ext = settings.format === "webp" ? "webp" : "jpg";
+  const stem = getPhotoStem(options.file.name);
+  const fileName = `${stem}-${options.presetId}.${ext}`;
+
+  return {
+    fileName,
+    mimeType,
+    blob,
+    objectUrl: URL.createObjectURL(blob),
+    transformedBeforeUrl,
+    width: prepared.width,
+    height: prepared.height,
+    sizeBytes: blob.size,
+    qualityUsed: Math.round(quality * 100),
+  };
 }

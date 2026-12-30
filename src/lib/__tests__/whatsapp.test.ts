@@ -52,6 +52,37 @@ describe("WhatsApp security and job helpers", () => {
     expect(
       isValidTempBlobUrl("https://abc123.public.blob.vercel-storage.com/jobs/secret.json")
     ).toBe(false);
+    expect(
+      isValidTempBlobUrl(
+        "https://abc123.public.blob.vercel-storage.com/temp-videos/nested/clip.mp4"
+      )
+    ).toBe(false);
+    expect(
+      isValidTempBlobUrl(
+        "https://abc123.public.blob.vercel-storage.com/temp-videos/clip-1.mp4?download=1"
+      )
+    ).toBe(false);
+
+    const prevToken = process.env.BLOB_READ_WRITE_TOKEN;
+    try {
+      process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_storeXYZ99_secretpart";
+      expect(
+        isValidTempBlobUrl(
+          "https://storexyz99.public.blob.vercel-storage.com/temp-videos/clip-1.mp4"
+        )
+      ).toBe(true);
+      expect(
+        isValidTempBlobUrl(
+          "https://otherstore.public.blob.vercel-storage.com/temp-videos/clip-1.mp4"
+        )
+      ).toBe(false);
+    } finally {
+      if (prevToken === undefined) {
+        delete process.env.BLOB_READ_WRITE_TOKEN;
+      } else {
+        process.env.BLOB_READ_WRITE_TOKEN = prevToken;
+      }
+    }
 
     expect(
       isValidTempBlobUrlForType(

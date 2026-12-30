@@ -29,11 +29,18 @@ export function checkRateLimit(options: {
   const now = options.nowMs ?? Date.now();
   const cutoff = now - options.windowMs;
 
-  if (buckets.size > MAX_BUCKET_ENTRIES) {
+  if (!buckets.has(options.key) && buckets.size >= MAX_BUCKET_ENTRIES) {
     for (const [bucketKey, entry] of buckets) {
       if (entry.timestamps.every((ts) => ts <= cutoff)) {
         buckets.delete(bucketKey);
       }
+    }
+    while (buckets.size >= MAX_BUCKET_ENTRIES) {
+      const oldestKey = buckets.keys().next().value;
+      if (!oldestKey) {
+        break;
+      }
+      buckets.delete(oldestKey);
     }
   }
 
@@ -53,6 +60,10 @@ export function checkRateLimit(options: {
 }
 
 export function isSameOriginRequest(request: Request): boolean {
+  const secFetchSite = request.headers.get("sec-fetch-site");
+  if (secFetchSite === "cross-site") {
+    return false;
+  }
   const origin = request.headers.get("origin");
   if (origin) {
     try {

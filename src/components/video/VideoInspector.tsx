@@ -16,6 +16,7 @@ import {
   type PresetId,
   type SplitDuration,
 } from "@/lib/media/presets";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { BipolarSliderRow } from "@/components/ui/SliderRows";
 
 const SPLIT_OPTIONS: readonly SplitDuration[] = [30, 60, "full"] as const;
@@ -50,14 +51,6 @@ export function VideoInspector({
   onAdvancedReset,
 }: VideoInspectorProps) {
   const activeCopy = t.presets[presetId];
-  const presetIndex = Math.max(
-    0,
-    PRESET_SPECS.findIndex((item) => item.id === presetId)
-  );
-  const orientationIndex = Math.max(
-    0,
-    ORIENTATION_MODES.findIndex((item) => item === orientation)
-  );
   const customized = isAdvancedCustomized(presetId, advanced);
   const showCropOffset = orientation !== "auto";
 
@@ -73,7 +66,7 @@ export function VideoInspector({
               type="button"
               disabled={disabled}
               onClick={onAdvancedReset}
-              className="group inline-flex items-center gap-1 text-[0.7rem] font-medium text-(--accent) hover:opacity-80 disabled:opacity-50"
+              className="group inline-flex items-center gap-1 text-[0.7rem] font-medium text-(--accent) enabled:hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RotateCcw
                 className="icon-nudge-ccw h-3 w-3"
@@ -84,38 +77,18 @@ export function VideoInspector({
           ) : null}
         </div>
 
-        <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-          <span
-            aria-hidden="true"
-            className="segment-indicator"
-            style={{
-              width: "calc((100% - 4px) / 3)",
-              transform: `translateX(${presetIndex * 100}%)`,
-            }}
-          />
-          {PRESET_SPECS.map((spec) => {
-            const copy = t.presets[spec.id];
-            const selected = presetId === spec.id;
-            return (
-              <label
-                key={spec.id}
-                className={`segment-option flex items-center justify-center rounded-md px-2 py-1.5 text-xs font-semibold text-(--ink-secondary) hover:text-(--ink-primary) ${
-                  disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="quality-preset"
-                  value={spec.id}
-                  checked={selected}
-                  onChange={() => onPresetChange(spec.id)}
-                  className="sr-only"
-                />
-                <span className="font-mono-tech">{copy.label}</span>
-              </label>
-            );
-          })}
-        </div>
+        <SegmentedControl
+          name="video-quality-preset"
+          options={PRESET_SPECS.map((spec) => ({
+            value: spec.id,
+            label: t.presets[spec.id].label,
+            mono: true,
+          }))}
+          value={presetId}
+          disabled={disabled}
+          optionClassName="font-semibold"
+          onChange={onPresetChange}
+        />
 
         <p
           key={`video-${presetId}`}
@@ -131,34 +104,17 @@ export function VideoInspector({
             {t.orientationHeading}
           </legend>
 
-          <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-            <span
-              aria-hidden="true"
-              className="segment-indicator"
-              style={{
-                width: "calc((100% - 4px) / 3)",
-                transform: `translateX(${orientationIndex * 100}%)`,
-              }}
-            />
-            {ORIENTATION_MODES.map((mode) => (
-              <label
-                key={mode}
-                className={`segment-option flex items-center justify-center rounded-md px-2 py-1.5 text-xs font-medium whitespace-nowrap text-(--ink-secondary) hover:text-(--ink-primary) ${
-                  disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="orientation-mode"
-                  value={mode}
-                  checked={orientation === mode}
-                  onChange={() => onOrientationChange(mode)}
-                  className="sr-only"
-                />
-                <span>{t.orientations[mode]}</span>
-              </label>
-            ))}
-          </div>
+          <SegmentedControl
+            name="video-orientation-mode"
+            options={ORIENTATION_MODES.map((mode) => ({
+              value: mode,
+              label: t.orientations[mode],
+            }))}
+            value={orientation}
+            disabled={disabled}
+            optionClassName="font-medium"
+            onChange={onOrientationChange}
+          />
         </fieldset>
 
         {showCropOffset ? (
@@ -180,40 +136,18 @@ export function VideoInspector({
           <legend className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
             {t.splitHeading}
           </legend>
-          <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-            <span
-              aria-hidden="true"
-              className="segment-indicator"
-              style={{
-                width: "calc((100% - 4px) / 3)",
-                transform: `translateX(${
-                  Math.max(0, SPLIT_OPTIONS.indexOf(splitDuration)) * 100
-                }%)`,
-              }}
-            />
-            {SPLIT_OPTIONS.map((opt) => {
-              const label =
-                opt === 30 ? t.split30 : opt === 60 ? t.split60 : t.splitFull;
-              return (
-                <label
-                  key={String(opt)}
-                  className={`segment-option flex items-center justify-center rounded-md px-2 py-1.5 text-xs font-medium text-(--ink-secondary) hover:text-(--ink-primary) ${
-                    disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="split-duration"
-                    value={String(opt)}
-                    checked={splitDuration === opt}
-                    onChange={() => onSplitChange(opt)}
-                    className="sr-only"
-                  />
-                  <span>{label}</span>
-                </label>
-              );
-            })}
-          </div>
+          <SegmentedControl
+            name="split-duration"
+            options={SPLIT_OPTIONS.map((opt) => ({
+              value: opt,
+              label:
+                opt === 30 ? t.split30 : opt === 60 ? t.split60 : t.splitFull,
+            }))}
+            value={splitDuration}
+            disabled={disabled}
+            optionClassName="font-medium"
+            onChange={onSplitChange}
+          />
 
           {show60sHint ? (
             <p className="reveal-soft flex items-start gap-1.5 pt-1 text-[0.72rem]/relaxed text-(--ink-secondary)">
@@ -296,37 +230,20 @@ export function VideoInspector({
               <legend className="text-xs text-(--ink-secondary)">
                 {t.advancedDenoise}
               </legend>
-              <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-                <span
-                  aria-hidden="true"
-                  className="segment-indicator"
-                  style={{
-                    width: "calc((100% - 4px) / 3)",
-                    transform: `translateX(${
-                      Math.max(0, DENOISE_LEVELS.indexOf(advanced.denoise)) *
-                      100
-                    }%)`,
-                  }}
-                />
-                {DENOISE_LEVELS.map((level) => (
-                  <label
-                    key={level}
-                    className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-[0.72rem] font-medium text-(--ink-secondary)"
-                  >
-                    <input
-                      type="radio"
-                      name="adv-denoise"
-                      value={level}
-                      checked={advanced.denoise === level}
-                      onChange={() =>
-                        onAdvancedChange({ ...advanced, denoise: level })
-                      }
-                      className="sr-only"
-                    />
-                    <span>{t.denoiseLabels[level]}</span>
-                  </label>
-                ))}
-              </div>
+              <SegmentedControl
+                name="adv-denoise"
+                options={DENOISE_LEVELS.map((level) => ({
+                  value: level,
+                  label: t.denoiseLabels[level],
+                }))}
+                value={advanced.denoise}
+                disabled={disabled}
+                size="sm"
+                optionClassName="font-medium"
+                onChange={(denoise) =>
+                  onAdvancedChange({ ...advanced, denoise })
+                }
+              />
             </fieldset>
           </div>
 
@@ -339,231 +256,122 @@ export function VideoInspector({
               <legend className="text-xs text-(--ink-secondary)">
                 {t.advancedFrameRate}
               </legend>
-              <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-                <span
-                  aria-hidden="true"
-                  className="segment-indicator"
-                  style={{
-                    width: "calc((100% - 4px) / 3)",
-                    transform: `translateX(${
-                      Math.max(
-                        0,
-                        FRAME_RATE_MODES.indexOf(advanced.frameRate)
-                      ) * 100
-                    }%)`,
-                  }}
-                />
-                {FRAME_RATE_MODES.map((fpsMode) => (
-                  <label
-                    key={fpsMode}
-                    className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-[0.72rem] font-medium text-(--ink-secondary)"
-                  >
-                    <input
-                      type="radio"
-                      name="adv-fps"
-                      value={fpsMode}
-                      checked={advanced.frameRate === fpsMode}
-                      onChange={() =>
-                        onAdvancedChange({ ...advanced, frameRate: fpsMode })
-                      }
-                      className="sr-only"
-                    />
-                    <span>{t.frameRateLabels[fpsMode]}</span>
-                  </label>
-                ))}
-              </div>
+              <SegmentedControl
+                name="adv-fps"
+                options={FRAME_RATE_MODES.map((fpsMode) => ({
+                  value: fpsMode,
+                  label: t.frameRateLabels[fpsMode],
+                }))}
+                value={advanced.frameRate}
+                disabled={disabled}
+                size="sm"
+                optionClassName="font-medium"
+                onChange={(frameRate) =>
+                  onAdvancedChange({ ...advanced, frameRate })
+                }
+              />
             </fieldset>
 
             <fieldset disabled={disabled} className="space-y-1.5">
               <legend className="text-xs text-(--ink-secondary)">
                 {t.advancedEncoderSpeed}
               </legend>
-              <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-                <span
-                  aria-hidden="true"
-                  className="segment-indicator"
-                  style={{
-                    width: "calc((100% - 4px) / 3)",
-                    transform: `translateX(${
-                      Math.max(
-                        0,
-                        ENCODER_SPEEDS.indexOf(advanced.encoderSpeed)
-                      ) * 100
-                    }%)`,
-                  }}
-                />
-                {ENCODER_SPEEDS.map((speed) => (
-                  <label
-                    key={speed}
-                    className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-[0.72rem] font-medium text-(--ink-secondary)"
-                  >
-                    <input
-                      type="radio"
-                      name="adv-speed"
-                      value={speed}
-                      checked={advanced.encoderSpeed === speed}
-                      onChange={() =>
-                        onAdvancedChange({ ...advanced, encoderSpeed: speed })
-                      }
-                      className="sr-only"
-                    />
-                    <span>{t.encoderSpeedLabels[speed]}</span>
-                  </label>
-                ))}
-              </div>
+              <SegmentedControl
+                name="adv-speed"
+                options={ENCODER_SPEEDS.map((speed) => ({
+                  value: speed,
+                  label: t.encoderSpeedLabels[speed],
+                }))}
+                value={advanced.encoderSpeed}
+                disabled={disabled}
+                size="sm"
+                optionClassName="font-medium"
+                onChange={(encoderSpeed) =>
+                  onAdvancedChange({ ...advanced, encoderSpeed })
+                }
+              />
             </fieldset>
 
             <fieldset disabled={disabled} className="space-y-1.5">
               <legend className="text-xs text-(--ink-secondary)">
                 {t.advancedPasses}
               </legend>
-              <div className="segment-track grid-cols-2 rounded-lg bg-(--surface-recessed) p-0.5">
-                <span
-                  aria-hidden="true"
-                  className="segment-indicator"
-                  style={{
-                    width: "calc((100% - 4px) / 2)",
-                    transform: `translateX(${
-                      (advanced.passes === 2 ? 1 : 0) * 100
-                    }%)`,
-                  }}
-                />
-                {([1, 2] as const).map((passes) => (
-                  <label
-                    key={passes}
-                    className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-[0.72rem] font-medium text-(--ink-secondary)"
-                  >
-                    <input
-                      type="radio"
-                      name="adv-passes"
-                      value={passes}
-                      checked={advanced.passes === passes}
-                      onChange={() => onAdvancedChange({ ...advanced, passes })}
-                      className="sr-only"
-                    />
-                    <span>{passes === 1 ? t.pass1Label : t.pass2Label}</span>
-                  </label>
-                ))}
-              </div>
+              <SegmentedControl
+                name="adv-passes"
+                options={[
+                  { value: 1 as const, label: t.pass1Label },
+                  { value: 2 as const, label: t.pass2Label },
+                ]}
+                value={advanced.passes}
+                disabled={disabled}
+                size="sm"
+                optionClassName="font-medium"
+                onChange={(passes) =>
+                  onAdvancedChange({ ...advanced, passes })
+                }
+              />
             </fieldset>
 
             <fieldset disabled={disabled} className="space-y-1.5">
               <legend className="text-xs text-(--ink-secondary)">
                 {t.advancedTargetSize}
               </legend>
-              <div className="segment-track grid-cols-4 rounded-lg bg-(--surface-recessed) p-0.5">
-                <span
-                  aria-hidden="true"
-                  className="segment-indicator"
-                  style={{
-                    width: "calc((100% - 4px) / 4)",
-                    transform: `translateX(${
-                      Math.max(
-                        0,
-                        TARGET_SIZE_OPTIONS.indexOf(advanced.targetSizeMb)
-                      ) * 100
-                    }%)`,
-                  }}
-                />
-                {TARGET_SIZE_OPTIONS.map((sizeMb) => (
-                  <label
-                    key={sizeMb}
-                    className="segment-option flex cursor-pointer items-center justify-center rounded-md px-1 py-1 text-[0.7rem] font-medium text-(--ink-secondary)"
-                  >
-                    <input
-                      type="radio"
-                      name="adv-target-size"
-                      value={sizeMb}
-                      checked={advanced.targetSizeMb === sizeMb}
-                      onChange={() =>
-                        onAdvancedChange({ ...advanced, targetSizeMb: sizeMb })
-                      }
-                      className="sr-only"
-                    />
-                    <span className="font-mono-tech">{sizeMb}M</span>
-                  </label>
-                ))}
-              </div>
+              <SegmentedControl
+                name="adv-target-size"
+                options={TARGET_SIZE_OPTIONS.map((sizeMb) => ({
+                  value: sizeMb,
+                  label: `${sizeMb}M`,
+                  mono: true,
+                }))}
+                value={advanced.targetSizeMb}
+                disabled={disabled}
+                size="xs"
+                optionClassName="px-1 font-medium"
+                onChange={(targetSizeMb) =>
+                  onAdvancedChange({ ...advanced, targetSizeMb })
+                }
+              />
             </fieldset>
 
             <fieldset disabled={disabled} className="space-y-1.5">
               <legend className="text-xs text-(--ink-secondary)">
                 {t.advancedAudioBitrate}
               </legend>
-              <div className="segment-track grid-cols-4 rounded-lg bg-(--surface-recessed) p-0.5">
-                <span
-                  aria-hidden="true"
-                  className="segment-indicator"
-                  style={{
-                    width: "calc((100% - 4px) / 4)",
-                    transform: `translateX(${
-                      Math.max(
-                        0,
-                        AUDIO_BITRATE_OPTIONS.indexOf(advanced.audioBitrateKbps)
-                      ) * 100
-                    }%)`,
-                  }}
-                />
-                {AUDIO_BITRATE_OPTIONS.map((kbps) => (
-                  <label
-                    key={kbps}
-                    className="segment-option flex cursor-pointer items-center justify-center rounded-md px-1 py-1 text-[0.7rem] font-medium text-(--ink-secondary)"
-                  >
-                    <input
-                      type="radio"
-                      name="adv-audio"
-                      value={kbps}
-                      checked={advanced.audioBitrateKbps === kbps}
-                      onChange={() =>
-                        onAdvancedChange({
-                          ...advanced,
-                          audioBitrateKbps: kbps,
-                        })
-                      }
-                      className="sr-only"
-                    />
-                    <span className={kbps === 0 ? "" : "font-mono-tech"}>
-                      {kbps === 0 ? t.audioOffLabel : `${kbps}k`}
-                    </span>
-                  </label>
-                ))}
-              </div>
+              <SegmentedControl
+                name="adv-audio"
+                options={AUDIO_BITRATE_OPTIONS.map((kbps) => ({
+                  value: kbps,
+                  label: kbps === 0 ? t.audioOffLabel : `${kbps}k`,
+                  mono: kbps !== 0,
+                }))}
+                value={advanced.audioBitrateKbps}
+                disabled={disabled}
+                size="xs"
+                optionClassName="px-1 font-medium"
+                onChange={(audioBitrateKbps) =>
+                  onAdvancedChange({ ...advanced, audioBitrateKbps })
+                }
+              />
             </fieldset>
 
             <fieldset disabled={disabled} className="space-y-1.5">
               <legend className="text-xs text-(--ink-secondary)">
                 {t.advancedMaxRes}
               </legend>
-              <div className="segment-track grid-cols-2 rounded-lg bg-(--surface-recessed) p-0.5">
-                <span
-                  aria-hidden="true"
-                  className="segment-indicator"
-                  style={{
-                    width: "calc((100% - 4px) / 2)",
-                    transform: `translateX(${
-                      (advanced.maxResolution === 1080 ? 1 : 0) * 100
-                    }%)`,
-                  }}
-                />
-                {([720, 1080] as const).map((res) => (
-                  <label
-                    key={res}
-                    className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-[0.72rem] font-medium text-(--ink-secondary)"
-                  >
-                    <input
-                      type="radio"
-                      name="adv-res"
-                      value={res}
-                      checked={advanced.maxResolution === res}
-                      onChange={() =>
-                        onAdvancedChange({ ...advanced, maxResolution: res })
-                      }
-                      className="sr-only"
-                    />
-                    <span className="font-mono-tech">{res}p</span>
-                  </label>
-                ))}
-              </div>
+              <SegmentedControl
+                name="adv-res"
+                options={[
+                  { value: 720 as const, label: "720p", mono: true },
+                  { value: 1080 as const, label: "1080p", mono: true },
+                ]}
+                value={advanced.maxResolution}
+                disabled={disabled}
+                size="sm"
+                optionClassName="font-medium"
+                onChange={(maxResolution) =>
+                  onAdvancedChange({ ...advanced, maxResolution })
+                }
+              />
             </fieldset>
           </div>
         </div>

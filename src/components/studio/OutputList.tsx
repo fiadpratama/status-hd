@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { upload } from "@vercel/blob/client";
 import {
   AlertCircle,
   Check,
@@ -22,6 +21,7 @@ interface OutputListProps {
   mediaKind: "photo" | "video";
   segments: EncodedSegment[];
   photo: EncodedPhoto | null;
+  disabled?: boolean;
   whatsappEnabled: boolean;
 }
 
@@ -36,6 +36,7 @@ export function OutputList({
   mediaKind,
   segments,
   photo,
+  disabled = false,
   whatsappEnabled,
 }: OutputListProps) {
   const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
@@ -52,7 +53,8 @@ export function OutputList({
   const exceedsWhatsAppLimit =
     mediaKind === "photo"
       ? Boolean(photo && photo.sizeBytes > PHOTO_MAX_WHATSAPP_BYTES)
-      : segments.some((seg) => seg.sizeBytes > MAX_WHATSAPP_BYTES);
+      : segments.length > 10 ||
+        segments.some((seg) => seg.sizeBytes > MAX_WHATSAPP_BYTES);
 
   const totalItems = mediaKind === "photo" ? 1 : segments.length;
 
@@ -65,6 +67,7 @@ export function OutputList({
     setDelivery(null);
 
     try {
+      const { upload } = await import("@vercel/blob/client");
       const uploadedClips: Array<{
         url: string;
         sizeBytes: number;
@@ -172,9 +175,9 @@ export function OutputList({
             <div className="space-y-2">
               <button
                 type="button"
-                disabled={uploadingIndex !== null}
+                disabled={disabled || uploadingIndex !== null}
                 onClick={handlePrepareWhatsApp}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-(--border-strong) bg-(--surface-canvas) px-3.5 py-1.5 text-xs font-semibold text-(--ink-primary) hover:border-(--accent) hover:text-(--accent) disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-(--border-strong) bg-(--surface-canvas) px-3.5 py-1.5 text-xs font-semibold text-(--ink-primary) enabled:hover:border-(--accent) enabled:hover:text-(--accent) disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
