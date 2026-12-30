@@ -17,7 +17,6 @@ export function saveLocalePreference(locale: Locale): void {
 }
 
 export interface Dictionary {
-  appName: string;
   heroTitle: string;
   tagline: string;
   privacyLine: string;
@@ -68,7 +67,6 @@ export interface Dictionary {
   split30: string;
   split60: string;
   splitFull: string;
-  trimHeading: string;
   trimStartLabel: string;
   trimEndLabel: string;
   trimReset: string;
@@ -91,8 +89,6 @@ export interface Dictionary {
   advancedContrast: string;
   advancedBrightness: string;
   advancedTemperature: string;
-  sliderResetHint: string;
-  sliderTempResetHint: string;
   advancedFrameRate: string;
   frameRateLabels: Record<FrameRateMode, string>;
   advancedDenoise: string;
@@ -150,10 +146,7 @@ export interface Dictionary {
   errorFileExpired: string;
   errorCancelled: string;
   errorUploadFailed: string;
-  footerPrivacy: string;
-  footerSummary: string;
   footerColProject: string;
-  footerColConnect: string;
   footerRepo: string;
   footerSecurityLink: string;
   footerIssues: string;

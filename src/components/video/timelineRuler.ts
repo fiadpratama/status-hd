@@ -128,26 +128,57 @@ export async function extractFilmstripFrames(
   duration: number,
   count: number,
   isCancelled: () => boolean,
-  onFrame: (index: number, dataUrl: string) => void
+  onFrame: (index: number, dataUrl: string) => void,
+  options?: {
+    signal?: AbortSignal;
+    skipIndices?: ReadonlySet<number>;
+  }
 ): Promise<void> {
+  const signal = options?.signal;
+  const skipIndices = options?.skipIndices;
+  const aborted = () => isCancelled() || Boolean(signal?.aborted);
+  if (aborted()) {
+    return;
+  }
+
   const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
   video.src = videoUrl;
 
+  let canvas: HTMLCanvasElement | null = null;
+
   const waitLoaded = new Promise<void>((resolve, reject) => {
-    video.onloadeddata = () => resolve();
-    video.onerror = () => reject(new Error("FRAME_LOAD_FAILED"));
+    const onLoaded = () => {
+      cleanupWait();
+      resolve();
+    };
+    const onError = () => {
+      cleanupWait();
+      reject(new Error("FRAME_LOAD_FAILED"));
+    };
+    const onAbort = () => {
+      cleanupWait();
+      resolve();
+    };
+    const cleanupWait = () => {
+      video.removeEventListener("loadeddata", onLoaded);
+      video.removeEventListener("error", onError);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    video.addEventListener("loadeddata", onLoaded, { once: true });
+    video.addEventListener("error", onError, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 
   try {
     await waitLoaded;
-    if (isCancelled() || !video.videoWidth || !video.videoHeight) {
+    if (aborted() || !video.videoWidth || !video.videoHeight) {
       return;
     }
 
-    const canvas = document.createElement("canvas");
+    canvas = document.createElement("canvas");
     const targetH = 64;
     const aspect = video.videoWidth / video.videoHeight;
     const targetW = Math.max(48, Math.min(140, Math.round(targetH * aspect)));
@@ -160,8 +191,11 @@ export async function extractFilmstripFrames(
 
     const safeDur = Math.max(0.2, duration);
     for (let i = 0; i < count; i += 1) {
-      if (isCancelled()) {
+      if (aborted()) {
         return;
+      }
+      if (skipIndices?.has(i)) {
+        continue;
       }
       const targetTime = Math.min(
         Math.max(0, safeDur - 0.05),
@@ -169,22 +203,23 @@ export async function extractFilmstripFrames(
       );
 
       await new Promise<void>((resolve) => {
-        const timer = window.setTimeout(resolve, 450);
-        const onSeeked = () => {
+        const finish = () => {
           window.clearTimeout(timer);
-          video.removeEventListener("seeked", onSeeked);
+          video.removeEventListener("seeked", finish);
+          signal?.removeEventListener("abort", finish);
           resolve();
         };
-        video.addEventListener("seeked", onSeeked, { once: true });
+        const timer = window.setTimeout(finish, 450);
+        video.addEventListener("seeked", finish, { once: true });
+        signal?.addEventListener("abort", finish, { once: true });
         try {
           video.currentTime = targetTime;
         } catch {
-          window.clearTimeout(timer);
-          resolve();
+          finish();
         }
       });
 
-      if (isCancelled()) {
+      if (aborted()) {
         return;
       }
 
@@ -194,6 +229,10 @@ export async function extractFilmstripFrames(
     }
   } catch {
   } finally {
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
     video.removeAttribute("src");
     video.load();
   }

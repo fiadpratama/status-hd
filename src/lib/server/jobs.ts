@@ -19,8 +19,23 @@ export interface DeliveryJob {
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
+const SAFE_TEMP_BLOB_PATH_RE =
+  /^\/temp-videos\/[a-zA-Z0-9_-]{1,120}\.(mp4|jpg|jpeg|webp)$/i;
+const BLOB_STORE_TOKEN_RE = /^vercel_blob_rw_([a-zA-Z0-9]+)_/;
 export const JOB_TTL_MS = 60 * 60 * 1000;
 export const MAX_CLIPS_PER_JOB = 10;
+
+function getExpectedBlobHostname(): string | null {
+  const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
+  if (!token) {
+    return null;
+  }
+  const match = BLOB_STORE_TOKEN_RE.exec(token);
+  if (!match) {
+    return null;
+  }
+  return `${match[1].toLowerCase()}.public.blob.vercel-storage.com`;
+}
 
 export function generateJobCode(): string {
   const bytes = crypto.randomBytes(CODE_LENGTH);
@@ -39,13 +54,19 @@ export function extractJobCode(text: string): string | null {
 export function isValidTempBlobUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:") {
+    if (parsed.protocol !== "https:" || parsed.search || parsed.hash) {
       return false;
     }
-    if (!parsed.hostname.endsWith(".blob.vercel-storage.com")) {
+    const host = parsed.hostname.toLowerCase();
+    const expectedHost = getExpectedBlobHostname();
+    if (expectedHost) {
+      if (host !== expectedHost) {
+        return false;
+      }
+    } else if (!host.endsWith(".blob.vercel-storage.com")) {
       return false;
     }
-    return parsed.pathname.startsWith("/temp-videos/");
+    return SAFE_TEMP_BLOB_PATH_RE.test(parsed.pathname);
   } catch {
     return false;
   }

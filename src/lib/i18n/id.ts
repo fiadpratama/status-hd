@@ -1,8 +1,6 @@
-import { BRAND } from "../brand";
 import type { Dictionary } from "./types";
 
 export const ID_DICTIONARY: Dictionary = {
-  appName: BRAND.name,
   heroTitle: "Foto & video jernih untuk Status",
   tagline:
     "Optimalkan, pertajam, dan siapkan media langsung di browser agar tetap tajam di WhatsApp Status, Story, maupun Reels.",
@@ -87,7 +85,6 @@ export const ID_DICTIONARY: Dictionary = {
   split30: "30d",
   split60: "60d",
   splitFull: "Penuh",
-  trimHeading: "Potong durasi",
   trimStartLabel: "Mulai",
   trimEndLabel: "Akhir",
   trimReset: "Reset potong",
@@ -117,8 +114,6 @@ export const ID_DICTIONARY: Dictionary = {
   advancedContrast: "Kontras",
   advancedBrightness: "Kecerahan",
   advancedTemperature: "Suhu",
-  sliderResetHint: "Klik angka atau klik ganda slider untuk reset ke 0",
-  sliderTempResetHint: "Klik angka atau klik ganda slider untuk reset ke 6500K",
   advancedFrameRate: "Frame rate",
   frameRateLabels: {
     "30": "30 fps",
@@ -213,10 +208,7 @@ export const ID_DICTIONARY: Dictionary = {
   errorCancelled: "Encoding dibatalkan.",
   errorUploadFailed:
     "Gagal mengunggah untuk pengiriman WhatsApp. Kamu tetap bisa download langsung.",
-  footerPrivacy: "100% di browser",
-  footerSummary: "Pengoptimal foto & video open-source untuk Status yang jernih.",
   footerColProject: "Proyek",
-  footerColConnect: "Sosial",
   footerRepo: "Repositori",
   footerSecurityLink: "Keamanan",
   footerIssues: "Laporkan masalah",

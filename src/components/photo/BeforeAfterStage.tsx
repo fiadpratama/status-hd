@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { MoveHorizontal } from "lucide-react";
@@ -11,6 +12,8 @@ interface BeforeAfterStageProps {
   afterUrl: string | null;
   width: number;
   height: number;
+  displayRatio?: number;
+  objectPosition?: string;
   beforeLabel: string;
   afterLabel: string;
   updatingLabel?: string | null;
@@ -52,6 +55,8 @@ export function BeforeAfterStage({
   afterUrl,
   width,
   height,
+  displayRatio,
+  objectPosition = "50% 50%",
   beforeLabel,
   afterLabel,
   updatingLabel,
@@ -66,11 +71,17 @@ export function BeforeAfterStage({
   onCleanTap,
 }: BeforeAfterStageProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
+  const baseLayerRef = useRef<HTMLDivElement | null>(null);
+  const splitLayerRef = useRef<HTMLDivElement | null>(null);
   const [split, setSplit] = useState(50);
   const [dragMode, setDragMode] = useState<"split" | "pan" | null>(null);
+  const [splitHeld, setSplitHeld] = useState(false);
+  const [badgeTopPx, setBadgeTopPx] = useState(10);
 
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
+  const expandedRef = useRef(expanded);
+  const onZoomStepRef = useRef(onZoomStep);
   const activePointersRef = useRef<Map<number, PointerPoint>>(new Map());
   const pinchRef = useRef<PinchState | null>(null);
   const gestureRef = useRef<{
@@ -82,7 +93,7 @@ export function BeforeAfterStage({
     lastY: number;
     moved: boolean;
     hadPinch: boolean;
-    mode: "pending-split" | "split" | "pan" | "tap-only";
+    mode: "split" | "pan" | "tap-only";
   } | null>(null);
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
 
@@ -94,9 +105,107 @@ export function BeforeAfterStage({
     panRef.current = pan;
   }, [pan]);
 
+  useEffect(() => {
+    expandedRef.current = expanded;
+  }, [expanded]);
+
+  useEffect(() => {
+    onZoomStepRef.current = onZoomStep;
+  }, [onZoomStep]);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) {
+      return;
+    }
+    const onNativeWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 4) {
+        return;
+      }
+      if (
+        !expandedRef.current &&
+        zoomRef.current <= 1.001 &&
+        !event.ctrlKey &&
+        window.innerWidth < 1024
+      ) {
+        return;
+      }
+      event.preventDefault();
+      onZoomStepRef.current(event.deltaY < 0 ? 0.25 : -0.25);
+    };
+    frame.addEventListener("wheel", onNativeWheel, { passive: false });
+    return () => {
+      frame.removeEventListener("wheel", onNativeWheel);
+    };
+  }, []);
+
   const showSplit = viewMode === "split" && Boolean(afterUrl);
   const showOriginalOnly = viewMode === "original" || !afterUrl;
   const isZoomed = zoom > 1.001;
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el || !expanded) {
+      return;
+    }
+
+    const computeBadgeTop = () => {
+      const frameRect = el.getBoundingClientRect();
+      if (frameRect.width <= 0 || frameRect.height <= 0) {
+        return;
+      }
+      const hudEl = el
+        .closest("dialog")
+        ?.querySelector<HTMLElement>("[data-lightbox-top-hud]");
+      if (!hudEl) {
+        setBadgeTopPx(10);
+        return;
+      }
+      const hudRect = hudEl.getBoundingClientRect();
+      if (hudRect.width <= 0 || hudRect.height <= 0) {
+        setBadgeTopPx(10);
+        return;
+      }
+
+      const defaultBadgeTop = frameRect.top + 10;
+      const defaultBadgeBottom = defaultBadgeTop + 26;
+      const overlapsY =
+        defaultBadgeTop < hudRect.bottom + 8 &&
+        defaultBadgeBottom > hudRect.top - 4;
+      const estBadgeW = 84;
+      const leftBadgeRight = frameRect.left + 10 + estBadgeW;
+      const rightBadgeLeft = frameRect.right - 10 - estBadgeW;
+      const overlapsLeft =
+        frameRect.left + 10 < hudRect.right + 8 &&
+        leftBadgeRight > hudRect.left - 8;
+      const overlapsRight =
+        rightBadgeLeft < hudRect.right + 8 &&
+        frameRect.right - 10 > hudRect.left - 8;
+
+      if (overlapsY && (overlapsLeft || overlapsRight)) {
+        const nextTop = Math.max(
+          10,
+          Math.round(hudRect.bottom - frameRect.top + 10)
+        );
+        setBadgeTopPx(nextTop);
+      } else {
+        setBadgeTopPx(10);
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(computeBadgeTop);
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(computeBadgeTop)
+        : null;
+    observer?.observe(el);
+    window.addEventListener("resize", computeBadgeTop);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener("resize", computeBadgeTop);
+    };
+  }, [expanded, width, height]);
 
   useEffect(() => {
     const el = frameRef.current;
@@ -115,6 +224,22 @@ export function BeforeAfterStage({
       el.removeEventListener("touchmove", preventMultiTouchBrowserZoom);
     };
   }, []);
+
+  const applyTransformDom = useCallback(
+    (nextPan: { x: number; y: number }, nextZoom: number) => {
+      const value =
+        nextZoom > 1.001
+          ? `translate3d(${nextPan.x}px, ${nextPan.y}px, 0) scale(${nextZoom})`
+          : "";
+      if (baseLayerRef.current) {
+        baseLayerRef.current.style.transform = value;
+      }
+      if (splitLayerRef.current) {
+        splitLayerRef.current.style.transform = value;
+      }
+    },
+    []
+  );
 
   const clampPanForZoom = useCallback(
     (x: number, y: number, targetZoom: number): { x: number; y: number } => {
@@ -157,6 +282,7 @@ export function BeforeAfterStage({
       startMidY: mid.y,
     };
     setDragMode(null);
+    setSplitHeld(false);
     if (gestureRef.current) {
       gestureRef.current.hadPinch = true;
       gestureRef.current.moved = true;
@@ -190,7 +316,10 @@ export function BeforeAfterStage({
 
     const zoomedNow = zoomRef.current > 1.001;
     if (zoomedNow) {
-      event.currentTarget.setPointerCapture(event.pointerId);
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+      }
       setDragMode("pan");
       gestureRef.current = {
         pointerId: event.pointerId,
@@ -207,37 +336,10 @@ export function BeforeAfterStage({
     }
 
     if (expanded) {
-      event.currentTarget.setPointerCapture(event.pointerId);
-      gestureRef.current = {
-        pointerId: event.pointerId,
-        pointerType: event.pointerType,
-        startX: event.clientX,
-        startY: event.clientY,
-        lastX: event.clientX,
-        lastY: event.clientY,
-        moved: false,
-        hadPinch: false,
-        mode: showSplit ? "pending-split" : "tap-only",
-      };
-      return;
-    }
-
-    if (showSplit && event.pointerType === "mouse") {
-      event.currentTarget.setPointerCapture(event.pointerId);
-      setDragMode("split");
-      gestureRef.current = {
-        pointerId: event.pointerId,
-        pointerType: event.pointerType,
-        startX: event.clientX,
-        startY: event.clientY,
-        lastX: event.clientX,
-        lastY: event.clientY,
-        moved: false,
-        hadPinch: false,
-        mode: "split",
-      };
-      updateSplitFromClientX(event.clientX);
-      return;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+      }
     }
 
     gestureRef.current = {
@@ -253,14 +355,16 @@ export function BeforeAfterStage({
     };
   };
 
-  const handleHandlePointerDown = (
-    event: React.PointerEvent<HTMLDivElement>
-  ) => {
+  const handleOrbPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!showSplit || (event.pointerType === "mouse" && event.button !== 0)) {
       return;
     }
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+    }
+    setSplitHeld(true);
     setDragMode("split");
     gestureRef.current = {
       pointerId: event.pointerId,
@@ -273,7 +377,6 @@ export function BeforeAfterStage({
       hadPinch: false,
       mode: "split",
     };
-    updateSplitFromClientX(event.clientX);
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
@@ -291,7 +394,10 @@ export function BeforeAfterStage({
       const nextZoom = Number(
         Math.max(
           1,
-          Math.min(4, pinchRef.current.startZoom * (dist / pinchRef.current.startDist))
+          Math.min(
+            4,
+            pinchRef.current.startZoom * (dist / pinchRef.current.startDist)
+          )
         ).toFixed(2)
       );
       const scaleChange = nextZoom / Math.max(1, pinchRef.current.startZoom);
@@ -305,12 +411,12 @@ export function BeforeAfterStage({
 
       zoomRef.current = nextZoom;
       panRef.current = clampedPan;
+      applyTransformDom(clampedPan, nextZoom);
       if (onZoomChange) {
         onZoomChange(nextZoom);
       } else {
         onZoomStep(nextZoom - zoom);
       }
-      onPanChange(clampedPan);
       return;
     }
 
@@ -323,14 +429,6 @@ export function BeforeAfterStage({
     const totalDy = event.clientY - gesture.startY;
     if (!gesture.moved && Math.hypot(totalDx, totalDy) > 6) {
       gesture.moved = true;
-      if (gesture.mode === "pending-split") {
-        if (Math.abs(totalDx) >= Math.abs(totalDy)) {
-          gesture.mode = "split";
-          setDragMode("split");
-        } else {
-          gesture.mode = "tap-only";
-        }
-      }
     }
 
     if (gesture.mode === "split") {
@@ -345,7 +443,7 @@ export function BeforeAfterStage({
 
       if (clamped.x !== panRef.current.x || clamped.y !== panRef.current.y) {
         panRef.current = clamped;
-        onPanChange(clamped);
+        applyTransformDom(clamped, zoomRef.current);
       }
 
       if (!expanded && Math.abs(overflowY) > 0.5) {
@@ -369,6 +467,7 @@ export function BeforeAfterStage({
 
     if (pinchRef.current && activePointersRef.current.size < 2) {
       pinchRef.current = null;
+      onPanChange(panRef.current);
       if (activePointersRef.current.size === 1) {
         const [remainId, remainPt] = Array.from(
           activePointersRef.current.entries()
@@ -393,10 +492,17 @@ export function BeforeAfterStage({
 
     const gesture = gestureRef.current;
     if (gesture && gesture.pointerId === event.pointerId) {
-      const wasCleanTap = !gesture.moved && !gesture.hadPinch;
+      const wasPanOrPinch = gesture.mode === "pan" || gesture.hadPinch;
+      const wasCleanTap =
+        gesture.mode !== "split" && !gesture.moved && !gesture.hadPinch;
       const pointerType = gesture.pointerType;
       gestureRef.current = null;
       setDragMode(null);
+      setSplitHeld(false);
+
+      if (wasPanOrPinch) {
+        onPanChange(panRef.current);
+      }
 
       if (wasCleanTap) {
         if (expanded && onCleanTap) {
@@ -427,6 +533,7 @@ export function BeforeAfterStage({
       }
     } else if (activePointersRef.current.size === 0) {
       setDragMode(null);
+      setSplitHeld(false);
       gestureRef.current = null;
     }
   };
@@ -442,6 +549,12 @@ export function BeforeAfterStage({
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
       setSplit((prev) => Math.min(100, prev + step));
+    } else if (event.key === "PageDown") {
+      event.preventDefault();
+      setSplit((prev) => Math.max(0, prev - 15));
+    } else if (event.key === "PageUp") {
+      event.preventDefault();
+      setSplit((prev) => Math.min(100, prev + 15));
     } else if (event.key === "Home") {
       event.preventDefault();
       setSplit(0);
@@ -451,38 +564,22 @@ export function BeforeAfterStage({
     }
   };
 
-  const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
-    if (Math.abs(event.deltaY) < 4) {
-      return;
-    }
-    if (
-      !expanded &&
-      !isZoomed &&
-      !event.ctrlKey &&
-      typeof window !== "undefined" &&
-      window.innerWidth < 1024
-    ) {
-      return;
-    }
-    event.preventDefault();
-    onZoomStep(event.deltaY < 0 ? 0.25 : -0.25);
-  };
-
   const safeW = Math.max(1, width);
   const safeH = Math.max(1, height);
-  const aspectRatio = `${safeW} / ${safeH}`;
-  const heightClass = expanded
-    ? "max-h-dvh max-w-screen"
-    : "max-h-[60svh] max-w-full lg:max-h-[calc(100dvh-10.25rem)]";
+  const targetRatio =
+    displayRatio && Number.isFinite(displayRatio) && displayRatio > 0
+      ? displayRatio
+      : safeW / safeH;
+  const stageClass = expanded ? "photo-crop-lightbox" : "photo-crop-stage";
   const transformStyle = isZoomed
     ? `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`
     : undefined;
   const touchActionClass =
     expanded || isZoomed ? "touch-none" : "touch-pan-y";
+  const roundedSplit = Math.round(split);
 
   return (
     <div
-      onWheel={handleWheel}
       className={
         expanded
           ? "relative flex items-center justify-center overflow-hidden p-0"
@@ -495,34 +592,35 @@ export function BeforeAfterStage({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        style={{ aspectRatio }}
-        className={`no-select relative inline-flex overflow-clip bg-[#0e0d0c] ${touchActionClass} ${heightClass} ${
+        style={{ "--crop-ratio": String(targetRatio) } as CSSProperties}
+        className={`no-select ${stageClass} relative overflow-clip bg-[#0e0d0c] ${touchActionClass} ${
           expanded ? "shadow-2xl" : ""
         } ${
           isZoomed
             ? dragMode === "pan"
               ? "cursor-grabbing"
               : "cursor-grab"
-            : showSplit
-              ? "cursor-ew-resize"
-              : expanded
-                ? "cursor-pointer"
-                : ""
+            : expanded
+              ? "cursor-pointer"
+              : ""
         }`}
       >
         <div
+          ref={baseLayerRef}
           style={{ transform: transformStyle }}
-          className="relative h-full w-full origin-center will-change-transform"
+          className={`relative h-full w-full origin-center ${
+            isZoomed ? "will-change-transform" : ""
+          }`}
         >
           <Image
             src={showOriginalOnly ? beforeUrl : (afterUrl ?? beforeUrl)}
             alt={showOriginalOnly ? beforeLabel : afterLabel}
-            width={safeW}
-            height={safeH}
+            fill
             unoptimized
+            sizes="100vw"
             draggable={false}
-            style={{ aspectRatio }}
-            className={`block h-auto w-auto object-cover ${heightClass}`}
+            style={{ objectPosition }}
+            className="pointer-events-none object-cover"
           />
         </div>
 
@@ -534,8 +632,11 @@ export function BeforeAfterStage({
               className="pointer-events-none absolute inset-0 overflow-clip"
             >
               <div
+                ref={splitLayerRef}
                 style={{ transform: transformStyle }}
-                className="relative h-full w-full origin-center will-change-transform"
+                className={`relative h-full w-full origin-center ${
+                  isZoomed ? "will-change-transform" : ""
+                }`}
               >
                 <Image
                   src={beforeUrl}
@@ -544,10 +645,17 @@ export function BeforeAfterStage({
                   unoptimized
                   sizes="100vw"
                   draggable={false}
+                  style={{ objectPosition }}
                   className="pointer-events-none object-cover"
                 />
               </div>
             </div>
+
+            <span
+              aria-hidden="true"
+              style={{ left: `${split}%` }}
+              className="pointer-events-none absolute inset-y-0 z-15 ml-[-0.5px] w-px bg-white/90 shadow-[0_0_6px_rgba(0,0,0,0.55)]"
+            />
 
             <div
               role="slider"
@@ -555,37 +663,39 @@ export function BeforeAfterStage({
               aria-label={`${beforeLabel} / ${afterLabel}`}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(split)}
-              onPointerDown={handleHandlePointerDown}
+              aria-valuenow={roundedSplit}
+              aria-valuetext={`${roundedSplit}%`}
+              data-active={splitHeld ? "true" : "false"}
+              onPointerDown={handleOrbPointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
               onKeyDown={handleKeyDown}
               style={{ left: `${split}%` }}
-              className="no-select absolute inset-y-0 z-20 -ml-5 flex w-10 cursor-ew-resize touch-none items-center justify-center bg-transparent focus-visible:outline-none"
+              className="split-orb-hit no-select absolute top-1/2 z-20 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center rounded-full focus-visible:outline-none"
             >
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-1/2 ml-[-0.5px] w-px bg-white/90 shadow-[0_0_6px_rgba(0,0,0,0.55)]"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none relative flex h-8 w-8 items-center justify-center rounded-full border border-white/90 bg-black/45 text-white shadow-[0_2px_10px_rgba(0,0,0,0.4)] backdrop-blur-xs"
+                className="split-orb pointer-events-none flex h-8.5 w-8.5 items-center justify-center rounded-full"
               >
                 <MoveHorizontal className="h-3.5 w-3.5" />
               </span>
             </div>
 
             <span
-              className={`font-mono-tech pointer-events-none absolute top-2.5 left-2.5 z-10 rounded-sm bg-black/55 px-2 py-0.5 text-[0.65rem] font-medium tracking-wide text-white/95 uppercase backdrop-blur-xs transition-opacity ${
-                expanded && !hudVisible ? "opacity-0" : "opacity-100"
+              data-hidden={expanded && !hudVisible ? "true" : "false"}
+              style={expanded ? { top: `${badgeTopPx}px` } : undefined}
+              className={`liquid-media-badge font-mono-tech pointer-events-none absolute left-2.5 z-10 rounded-md px-2 py-0.5 text-[0.65rem] font-medium tracking-wide uppercase ${
+                expanded ? "" : "top-2.5"
               }`}
             >
               {beforeLabel}
             </span>
             <span
-              className={`font-mono-tech pointer-events-none absolute top-2.5 right-2.5 z-10 rounded-sm bg-black/55 px-2 py-0.5 text-[0.65rem] font-medium tracking-wide text-white/95 uppercase backdrop-blur-xs transition-opacity ${
-                expanded && !hudVisible ? "opacity-0" : "opacity-100"
+              data-hidden={expanded && !hudVisible ? "true" : "false"}
+              style={expanded ? { top: `${badgeTopPx}px` } : undefined}
+              className={`liquid-media-badge font-mono-tech pointer-events-none absolute right-2.5 z-10 rounded-md px-2 py-0.5 text-[0.65rem] font-medium tracking-wide uppercase ${
+                expanded ? "" : "top-2.5"
               }`}
             >
               {afterLabel}
@@ -594,7 +704,11 @@ export function BeforeAfterStage({
         ) : null}
 
         {updatingLabel ? (
-          <span className="font-mono-tech pointer-events-none absolute bottom-3 left-1/2 z-30 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-[0.68rem] text-white backdrop-blur-xs">
+          <span
+            role="status"
+            aria-live="polite"
+            className="liquid-media-badge font-mono-tech pointer-events-none absolute bottom-3 left-1/2 z-30 max-w-[calc(100%-1.5rem)] -translate-x-1/2 truncate rounded-full px-3 py-1 text-[0.68rem] whitespace-nowrap"
+          >
             {updatingLabel}
           </span>
         ) : null}

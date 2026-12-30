@@ -19,7 +19,10 @@ export function LandingHero({
   onFileDrop,
 }: LandingHeroProps) {
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center px-4 py-10 sm:px-8 sm:py-16">
+    <main
+      id="studio-main"
+      className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center px-4 py-10 sm:px-8 sm:py-16"
+    >
       <div className="reveal-up w-full max-w-2xl space-y-8 text-center">
         <div className="space-y-3">
           <h1 className="font-display text-4xl/[1.08] font-medium tracking-tight text-(--ink-primary) sm:text-5xl/[1.08]">

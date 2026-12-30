@@ -19,6 +19,7 @@ import {
   type OrientationMode,
   type PresetId,
 } from "@/lib/media/presets";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { BipolarSliderRow, LinearSliderRow } from "@/components/ui/SliderRows";
 
 interface PhotoInspectorProps {
@@ -45,14 +46,6 @@ export function PhotoInspector({
   onAdvancedReset,
 }: PhotoInspectorProps) {
   const activeCopy = t.photoPresets[presetId];
-  const presetIndex = Math.max(
-    0,
-    PRESET_SPECS.findIndex((item) => item.id === presetId)
-  );
-  const orientationIndex = Math.max(
-    0,
-    ORIENTATION_MODES.findIndex((item) => item === orientation)
-  );
   const customized = isPhotoAdvancedCustomized(presetId, photoAdvanced);
   const showCropOffset = orientation !== "auto";
 
@@ -68,7 +61,7 @@ export function PhotoInspector({
               type="button"
               disabled={disabled}
               onClick={onAdvancedReset}
-              className="group inline-flex items-center gap-1 text-[0.7rem] font-medium text-(--accent) hover:opacity-80 disabled:opacity-50"
+              className="group inline-flex items-center gap-1 text-[0.7rem] font-medium text-(--accent) enabled:hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RotateCcw
                 className="icon-nudge-ccw h-3 w-3"
@@ -79,38 +72,18 @@ export function PhotoInspector({
           ) : null}
         </div>
 
-        <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-          <span
-            aria-hidden="true"
-            className="segment-indicator"
-            style={{
-              width: "calc((100% - 4px) / 3)",
-              transform: `translateX(${presetIndex * 100}%)`,
-            }}
-          />
-          {PRESET_SPECS.map((spec) => {
-            const copy = t.photoPresets[spec.id];
-            const selected = presetId === spec.id;
-            return (
-              <label
-                key={spec.id}
-                className={`segment-option flex items-center justify-center rounded-md px-2 py-1.5 text-xs font-semibold text-(--ink-secondary) hover:text-(--ink-primary) ${
-                  disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="quality-preset"
-                  value={spec.id}
-                  checked={selected}
-                  onChange={() => onPresetChange(spec.id)}
-                  className="sr-only"
-                />
-                <span className="font-mono-tech">{copy.label}</span>
-              </label>
-            );
-          })}
-        </div>
+        <SegmentedControl
+          name="photo-quality-preset"
+          options={PRESET_SPECS.map((spec) => ({
+            value: spec.id,
+            label: t.photoPresets[spec.id].label,
+            mono: true,
+          }))}
+          value={presetId}
+          disabled={disabled}
+          optionClassName="font-semibold"
+          onChange={onPresetChange}
+        />
 
         <p
           key={`photo-${presetId}`}
@@ -126,34 +99,17 @@ export function PhotoInspector({
             {t.orientationHeading}
           </legend>
 
-          <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-            <span
-              aria-hidden="true"
-              className="segment-indicator"
-              style={{
-                width: "calc((100% - 4px) / 3)",
-                transform: `translateX(${orientationIndex * 100}%)`,
-              }}
-            />
-            {ORIENTATION_MODES.map((mode) => (
-              <label
-                key={mode}
-                className={`segment-option flex items-center justify-center rounded-md px-2 py-1.5 text-xs font-medium whitespace-nowrap text-(--ink-secondary) hover:text-(--ink-primary) ${
-                  disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="orientation-mode"
-                  value={mode}
-                  checked={orientation === mode}
-                  onChange={() => onOrientationChange(mode)}
-                  className="sr-only"
-                />
-                <span>{t.orientations[mode]}</span>
-              </label>
-            ))}
-          </div>
+          <SegmentedControl
+            name="photo-orientation-mode"
+            options={ORIENTATION_MODES.map((mode) => ({
+              value: mode,
+              label: t.orientations[mode],
+            }))}
+            value={orientation}
+            disabled={disabled}
+            optionClassName="font-medium"
+            onChange={onOrientationChange}
+          />
         </fieldset>
 
         {showCropOffset ? (
@@ -175,40 +131,20 @@ export function PhotoInspector({
           <legend className="text-[0.68rem] font-semibold tracking-wider text-(--ink-muted) uppercase">
             {t.photoFormatHeading}
           </legend>
-          <div className="segment-track grid-cols-2 rounded-lg bg-(--surface-recessed) p-0.5">
-            <span
-              aria-hidden="true"
-              className="segment-indicator"
-              style={{
-                width: "calc((100% - 4px) / 2)",
-                transform: `translateX(${
-                  Math.max(0, PHOTO_FORMATS.indexOf(photoAdvanced.format)) * 100
-                }%)`,
-              }}
-            />
-            {PHOTO_FORMATS.map((fmt) => (
-              <label
-                key={fmt}
-                className={`segment-option flex items-center justify-center rounded-md px-2 py-1.5 text-xs font-medium text-(--ink-secondary) hover:text-(--ink-primary) ${
-                  disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="photo-format"
-                  value={fmt}
-                  checked={photoAdvanced.format === fmt}
-                  onChange={() =>
-                    onPhotoAdvancedChange({ ...photoAdvanced, format: fmt })
-                  }
-                  className="sr-only"
-                />
-                <span className="font-mono-tech">
-                  {t.photoFormatLabels[fmt]}
-                </span>
-              </label>
-            ))}
-          </div>
+          <SegmentedControl
+            name="photo-format"
+            options={PHOTO_FORMATS.map((fmt) => ({
+              value: fmt,
+              label: t.photoFormatLabels[fmt],
+              mono: true,
+            }))}
+            value={photoAdvanced.format}
+            disabled={disabled}
+            optionClassName="font-medium"
+            onChange={(format) =>
+              onPhotoAdvancedChange({ ...photoAdvanced, format })
+            }
+          />
         </fieldset>
       </div>
 
@@ -323,81 +259,42 @@ export function PhotoInspector({
             <legend className="text-xs text-(--ink-secondary)">
               {t.photoMaxEdgeLabel}
             </legend>
-            <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-              <span
-                aria-hidden="true"
-                className="segment-indicator"
-                style={{
-                  width: "calc((100% - 4px) / 3)",
-                  transform: `translateX(${
-                    Math.max(0, PHOTO_MAX_EDGES.indexOf(photoAdvanced.maxEdge)) *
-                    100
-                  }%)`,
-                }}
-              />
-              {PHOTO_MAX_EDGES.map((edge) => (
-                <label
-                  key={edge}
-                  className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-[0.72rem] font-medium text-(--ink-secondary)"
-                >
-                  <input
-                    type="radio"
-                    name="photo-max-edge"
-                    value={edge}
-                    checked={photoAdvanced.maxEdge === edge}
-                    onChange={() =>
-                      onPhotoAdvancedChange({ ...photoAdvanced, maxEdge: edge })
-                    }
-                    className="sr-only"
-                  />
-                  <span className="font-mono-tech">{edge}px</span>
-                </label>
-              ))}
-            </div>
+            <SegmentedControl
+              name="photo-max-edge"
+              options={PHOTO_MAX_EDGES.map((edge) => ({
+                value: edge,
+                label: `${edge}px`,
+                mono: true,
+              }))}
+              value={photoAdvanced.maxEdge}
+              disabled={disabled}
+              size="sm"
+              optionClassName="font-medium"
+              onChange={(maxEdge) =>
+                onPhotoAdvancedChange({ ...photoAdvanced, maxEdge })
+              }
+            />
           </fieldset>
 
           <fieldset disabled={disabled} className="space-y-1.5">
             <legend className="text-xs text-(--ink-secondary)">
               {t.photoTargetSizeLabel}
             </legend>
-            <div className="segment-track grid-cols-3 rounded-lg bg-(--surface-recessed) p-0.5">
-              <span
-                aria-hidden="true"
-                className="segment-indicator"
-                style={{
-                  width: "calc((100% - 4px) / 3)",
-                  transform: `translateX(${
-                    Math.max(
-                      0,
-                      PHOTO_TARGET_SIZES_KB.indexOf(photoAdvanced.targetSizeKb)
-                    ) * 100
-                  }%)`,
-                }}
-              />
-              {PHOTO_TARGET_SIZES_KB.map((kb) => (
-                <label
-                  key={kb}
-                  className="segment-option flex cursor-pointer items-center justify-center rounded-md px-2 py-1 text-[0.72rem] font-medium text-(--ink-secondary)"
-                >
-                  <input
-                    type="radio"
-                    name="photo-target-kb"
-                    value={kb}
-                    checked={photoAdvanced.targetSizeKb === kb}
-                    onChange={() =>
-                      onPhotoAdvancedChange({
-                        ...photoAdvanced,
-                        targetSizeKb: kb,
-                      })
-                    }
-                    className="sr-only"
-                  />
-                  <span className="font-mono-tech">
-                    {kb >= 1000 ? `${kb / 1000} MB` : `${kb} KB`}
-                  </span>
-                </label>
-              ))}
-            </div>
+            <SegmentedControl
+              name="photo-target-kb"
+              options={PHOTO_TARGET_SIZES_KB.map((kb) => ({
+                value: kb,
+                label: kb >= 1000 ? `${kb / 1000} MB` : `${kb} KB`,
+                mono: true,
+              }))}
+              value={photoAdvanced.targetSizeKb}
+              disabled={disabled}
+              size="sm"
+              optionClassName="font-medium"
+              onChange={(targetSizeKb) =>
+                onPhotoAdvancedChange({ ...photoAdvanced, targetSizeKb })
+              }
+            />
           </fieldset>
         </div>
       </details>

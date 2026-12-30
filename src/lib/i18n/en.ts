@@ -1,8 +1,6 @@
-import { BRAND } from "../brand";
 import type { Dictionary } from "./types";
 
 export const EN_DICTIONARY: Dictionary = {
-  appName: BRAND.name,
   heroTitle: "Crisp photos and videos for Status",
   tagline:
     "Optimize, sharpen, and prepare media directly in your browser so uploads stay sharp on WhatsApp Status, Stories, and Reels.",
@@ -87,7 +85,6 @@ export const EN_DICTIONARY: Dictionary = {
   split30: "30s",
   split60: "60s",
   splitFull: "Full",
-  trimHeading: "Trim",
   trimStartLabel: "Start",
   trimEndLabel: "End",
   trimReset: "Reset trim",
@@ -117,8 +114,6 @@ export const EN_DICTIONARY: Dictionary = {
   advancedContrast: "Contrast",
   advancedBrightness: "Brightness",
   advancedTemperature: "Temperature",
-  sliderResetHint: "Click value or double-click slider to reset to 0",
-  sliderTempResetHint: "Click value or double-click slider to reset to 6500K",
   advancedFrameRate: "Frame rate",
   frameRateLabels: {
     "30": "30 fps",
@@ -213,10 +208,7 @@ export const EN_DICTIONARY: Dictionary = {
   errorCancelled: "Encoding cancelled.",
   errorUploadFailed:
     "Could not upload for WhatsApp delivery. You can still download directly.",
-  footerPrivacy: "100% browser-side",
-  footerSummary: "Open-source photo & video optimizer for crisp Status uploads.",
   footerColProject: "Project",
-  footerColConnect: "Connect",
   footerRepo: "Repository",
   footerSecurityLink: "Security",
   footerIssues: "Issues",

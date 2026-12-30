@@ -1,6 +1,7 @@
 import { FFmpeg, type FFFSType } from "@ffmpeg/ffmpeg";
 import { fetchFile } from "@ffmpeg/util";
 import { BRAND } from "../brand";
+import { getDeviceProfile } from "./device";
 import {
   buildAudioArgs,
   buildFfmpegArgs,
@@ -50,7 +51,6 @@ const FFMPEG_CORE_MT_BASE =
   "https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@0.12.10/dist/esm";
 const WORKER_SCRIPT_PATH = "/ffmpeg-worker.js";
 const CORE_INIT_TIMEOUT_MS = 20000;
-const SEGMENTS_PER_WORKER_CYCLE = 2;
 const MAX_TWO_PASS_SEGMENT_SEC = 75;
 
 let ffmpegInstance: FFmpeg | null = null;
@@ -78,14 +78,7 @@ export function supportsMultiThreadWasm(): boolean {
 }
 
 function isLowMemoryDevice(): boolean {
-  if (typeof navigator === "undefined") {
-    return false;
-  }
-  const nav = navigator as Navigator & { deviceMemory?: number };
-  if (typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4) {
-    return true;
-  }
-  return false;
+  return getDeviceProfile().isLowMemory;
 }
 
 async function fetchAsBlob(
@@ -274,11 +267,7 @@ function getAdaptiveEncoderThreads(
   if (lowMemory) {
     return 2;
   }
-  const cores =
-    typeof navigator !== "undefined" && navigator.hardwareConcurrency
-      ? navigator.hardwareConcurrency
-      : 4;
-  return Math.max(2, Math.min(4, Math.floor(cores * 0.5)));
+  return getDeviceProfile().maxEncoderThreads;
 }
 
 export async function ensureFfmpegLoaded(
@@ -361,13 +350,28 @@ export function readVideoMetadata(file: File): Promise<VideoMetadata> {
     video.muted = true;
     video.playsInline = true;
 
+    let settled = false;
+    const timeoutId = window.setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(new Error("VIDEO_METADATA_TIMEOUT"));
+    }, 12000);
+
     const cleanup = () => {
+      window.clearTimeout(timeoutId);
       URL.revokeObjectURL(objectUrl);
       video.removeAttribute("src");
       video.load();
     };
 
     video.onloadedmetadata = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       const width = video.videoWidth;
       const height = video.videoHeight;
       const duration = video.duration;
@@ -388,6 +392,10 @@ export function readVideoMetadata(file: File): Promise<VideoMetadata> {
     };
 
     video.onerror = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       cleanup();
       reject(new Error("UNREADABLE_VIDEO"));
     };
@@ -692,13 +700,15 @@ async function runEncodePipeline(options: {
   const results: EncodedSegment[] = [];
   let workerHealthy = true;
 
+  const workerCycle = lowMemDevice ? 2 : getDeviceProfile().workerCycleSegments;
+
   try {
     for (let i = 0; i < segmentsPlan.length; i += 1) {
       if (options.signal?.aborted) {
         throw new DOMException("Aborted", "AbortError");
       }
 
-      if (i > 0 && i % SEGMENTS_PER_WORKER_CYCLE === 0) {
+      if (i > 0 && i % workerCycle === 0) {
         await cleanupInput(
           loaded.ffmpeg,
           mountedInput.inputPath,

@@ -4,6 +4,7 @@ import { Film, Image as ImageIcon, RefreshCw, X } from "lucide-react";
 import { BRAND } from "@/lib/brand";
 import type { Dictionary, Locale } from "@/lib/i18n";
 import { BrandMark } from "@/components/ui/BrandMark";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 interface StudioHeaderProps {
@@ -17,6 +18,11 @@ interface StudioHeaderProps {
   onReplaceFile: () => void;
   onClearMedia: () => void;
 }
+
+const LOCALE_OPTIONS = [
+  { value: "en" as const, label: "EN", mono: true },
+  { value: "id" as const, label: "ID", mono: true },
+] as const;
 
 export function StudioHeader({
   t,
@@ -39,9 +45,7 @@ export function StudioHeader({
             onClick={onClearMedia}
             aria-label={`${BRAND.name} — ${t.closeFile}`}
             className={`flex min-w-0 items-center gap-2.5 text-left ${
-              processingVideo
-                ? "cursor-not-allowed opacity-60"
-                : "cursor-pointer"
+              processingVideo ? "cursor-not-allowed" : "cursor-pointer"
             }`}
           >
             <BrandMark size={25} />
@@ -90,7 +94,7 @@ export function StudioHeader({
               type="button"
               disabled={processingVideo}
               onClick={onReplaceFile}
-              className="group inline-flex items-center gap-1.5 rounded-full border border-(--border-hairline) px-3 py-1 text-xs font-medium text-(--ink-primary) hover:border-(--border-strong) disabled:opacity-50"
+              className="group inline-flex items-center gap-1.5 rounded-full border border-(--border-hairline) px-3 py-1 text-xs font-medium text-(--ink-primary) enabled:hover:border-(--border-strong) disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RefreshCw
                 className="icon-nudge-cw h-3 w-3"
@@ -98,13 +102,13 @@ export function StudioHeader({
               />
               <span>{t.changeFile}</span>
             </button>
-            <Tooltip label={t.closeFile} side="bottom">
+            <Tooltip label={t.closeFile} side="bottom" disabled={processingVideo}>
               <button
                 type="button"
                 disabled={processingVideo}
                 onClick={onClearMedia}
                 aria-label={t.closeFile}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-(--border-hairline) text-(--ink-secondary) hover:border-(--border-strong) hover:text-(--ink-primary) disabled:opacity-50"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-(--border-hairline) text-(--ink-secondary) enabled:hover:border-(--border-strong) enabled:hover:text-(--ink-primary) disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -112,38 +116,18 @@ export function StudioHeader({
           </div>
         ) : null}
 
-        <div
-          role="group"
-          aria-label="Language"
-          className="relative grid grid-cols-2 rounded-full border border-(--border-hairline) bg-(--surface-panel) p-0.5"
-        >
-          <span
-            aria-hidden="true"
-            className="segment-pill-indicator"
-            style={{
-              width: "calc((100% - 4px) / 2)",
-              transform: `translateX(${locale === "id" ? 100 : 0}%)`,
-            }}
-          />
-          {(["en", "id"] as const).map((code) => {
-            const active = locale === code;
-            return (
-              <button
-                key={code}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onLocaleChange(code)}
-                className={`font-mono-tech relative z-10 rounded-full px-3 py-1 text-[0.7rem] font-semibold uppercase ${
-                  active
-                    ? "text-(--surface-canvas)"
-                    : "text-(--ink-secondary) hover:text-(--ink-primary)"
-                }`}
-              >
-                {code}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl
+          name="studio-locale"
+          ariaLabel="Language"
+          options={LOCALE_OPTIONS}
+          value={locale}
+          shape="pill"
+          surface="panel"
+          size="xs"
+          fullWidth={false}
+          optionClassName="px-3 font-semibold uppercase"
+          onChange={onLocaleChange}
+        />
       </div>
     </header>
   );
