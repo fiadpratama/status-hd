@@ -127,6 +127,8 @@ export function MediaLightbox({
   onDownloadVideo,
 }: MediaLightboxProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const veilRef = useRef<HTMLDivElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const hudTimerRef = useRef<number | null>(null);
   const hudHoveredRef = useRef(false);
@@ -142,7 +144,6 @@ export function MediaLightbox({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [hudVisible, setHudVisible] = useState(true);
-  const [dialogState, setDialogState] = useState<"closed" | "open">("closed");
   const [videoDurationState, setVideoDurationState] = useState(0);
 
   const clearHudTimer = useCallback(() => {
@@ -227,7 +228,8 @@ export function MediaLightbox({
 
     if (dialog && dialog.open) {
       dialog.setAttribute("data-closing", "true");
-      setDialogState("closed");
+      veilRef.current?.setAttribute("data-state", "closed");
+      shellRef.current?.setAttribute("data-state", "closed");
 
       if (!reducedMotion) {
         await new Promise((resolve) =>
@@ -263,7 +265,8 @@ export function MediaLightbox({
       let raf2 = 0;
       const raf1 = window.requestAnimationFrame(() => {
         raf2 = window.requestAnimationFrame(() => {
-          setDialogState("open");
+          veilRef.current?.setAttribute("data-state", "open");
+          shellRef.current?.setAttribute("data-state", "open");
         });
       });
 
@@ -276,6 +279,8 @@ export function MediaLightbox({
 
     if (dialog.open && !closingRef.current) {
       clearHudTimer();
+      veilRef.current?.setAttribute("data-state", "closed");
+      shellRef.current?.setAttribute("data-state", "closed");
       dialog.close();
     }
   }, [clearHudTimer, open, scheduleHudHide]);
@@ -448,7 +453,8 @@ export function MediaLightbox({
       {open ? (
         <div className="relative h-full w-full">
           <div
-            data-state={dialogState}
+            ref={veilRef}
+            data-state="closed"
             onPointerDown={(event) => {
               backdropPressedRef.current = event.target === event.currentTarget;
             }}
@@ -465,7 +471,8 @@ export function MediaLightbox({
           />
 
           <div
-            data-state={dialogState}
+            ref={shellRef}
+            data-state="closed"
             onPointerDown={(event) => {
               backdropPressedRef.current = event.target === event.currentTarget;
             }}
