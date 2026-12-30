@@ -213,8 +213,8 @@ p {
 
 .lightbox-veil[data-state="open"] {
   background-color: var(--lightbox-backdrop);
-  backdrop-filter: blur(28px) saturate(1.26);
-  -webkit-backdrop-filter: blur(28px) saturate(1.26);
+  backdrop-filter: blur(36px) saturate(1.2);
+  -webkit-backdrop-filter: blur(36px) saturate(1.2);
 }
 
 .lightbox-media-frame {
